@@ -4,7 +4,7 @@
 
 ## [1.4] — Build 43
 
-- 走 **CVE-2026-114015** 的 WLOC MITM 下发定位，`isSimulatedBySoftware` 与 `isProducedByAccessory` 都是 `false`
+- 基于 **CVE-2026-114015** 的 gs-loc MITM 下发定位，`isSimulatedBySoftware` 与 `isProducedByAccessory` 都是 `false`
 - 支持 iOS/iPadOS **26.0 – 27.3**；**27.3.1 已修复**，之后版本不可用
 - 上游项目 [wloc-ios](https://github.com/ios151/wloc-ios-source)
 
