@@ -37,6 +37,8 @@ struct WhatsNewSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.wlocAccent)
+                .foregroundStyle(.wlocOnAccent)
                 .controlSize(.large)
                 .padding(.horizontal, 22)
                 .padding(.bottom, 12)
@@ -48,7 +50,7 @@ struct WhatsNewSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("wloc " + note.version)
+            Text("MLoc " + note.version)
                 .font(.largeTitle.bold())
 
             Text("版本 " + note.version + " · 构建 " + note.build)
@@ -69,7 +71,7 @@ struct WhatsNewSheet: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: item.symbol)
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(.blue)
+                .foregroundStyle(.wlocAccentDeep)
                 .frame(width: 30, height: 28)
                 .accessibilityHidden(true)
 

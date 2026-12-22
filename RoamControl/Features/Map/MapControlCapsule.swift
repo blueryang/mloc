@@ -45,7 +45,7 @@ struct MapControlCapsule: View {
                             } else {
                                 Image(systemName: "location.fill")
                                     .font(.body.weight(.semibold))
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(.wlocAccentDeep)
                             }
                         }
                         .frame(width: Self.width, height: Self.keyHeight)

@@ -27,7 +27,8 @@ struct ConnectionBadge: View {
 
     private var label: String {
         switch state {
-        case .notConfigured: "设置 iPhone"
+        case .notConfigured: "缺少隧道扩展"
+        case .unsupported: "系统版本不支持"
         case .ready: "就绪"
         case .connecting: "正在连接…"
         case .active: "会话进行中"
@@ -38,9 +39,10 @@ struct ConnectionBadge: View {
     private var color: Color {
         switch state {
         case .notConfigured: .orange
+        case .unsupported: .red
         case .ready: .green
         case .connecting: .blue
-        case .active: .blue
+        case .active: .wlocAccentDeep
         case .failed: .red
         }
     }

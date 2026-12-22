@@ -10,7 +10,6 @@ struct HomeView: View {
     @State private var mapModel = MapViewModel()
     @State private var routePlanner = RoutePlanner()
     @State private var pathSimulation = PathSimulationController()
-    @State private var isShowingDeviceSetup: Bool
     @State private var isShowingSettings: Bool
     @State private var isShowingSavedPlaces = false
     @State private var shouldRefreshRealLocationWhenActive = false
@@ -50,11 +49,7 @@ struct HomeView: View {
     /// 手机倾斜时浮层的视差（只动玻璃层，地图本体不动）。
     @State private var parallax = TiltParallax()
 
-    init(
-        showDeviceSetupInitially: Bool = false,
-        showSettingsInitially: Bool = false
-    ) {
-        _isShowingDeviceSetup = State(initialValue: showDeviceSetupInitially)
+    init(showSettingsInitially: Bool = false) {
         _isShowingSettings = State(initialValue: showSettingsInitially)
     }
 
@@ -68,7 +63,7 @@ struct HomeView: View {
 
                     if let route = routePlanner.route {
                         MapPolyline(route)
-                            .stroke(.blue, lineWidth: 6)
+                            .stroke(Color.wlocAccentDeep, lineWidth: 6)
                     }
 
                     if drawing.points.count >= 2 {
@@ -110,7 +105,7 @@ struct HomeView: View {
                     if !globe.isActive, !loopRun.isActive, !isLoopRunPathLoaded,
                        let target = mapModel.selectedLocation {
                         Marker(target.name, coordinate: target.coordinate)
-                            .tint(.blue)
+                            .tint(.wlocAccentDeep)
                     }
 
                     if let coordinate = pathSimulation.currentCoordinate {
@@ -132,6 +127,9 @@ struct HomeView: View {
                     globeMarkers
                 }
                 .roamControlMapStyle(globe.showsGlobeStyle ? .satellite : appModel.mapDisplayStyle)
+                // 让「我的位置」蓝点与精度圈保持系统原生蓝，不被 App 金色强调色染色；
+                // 自定义标注都各自显式着色，不受这里影响。
+                .tint(.blue)
                 .mapControls {
                     MapScaleView()
                 }
@@ -183,48 +181,31 @@ struct HomeView: View {
                     Spacer()
 
                     Button {
-                        isShowingDeviceSetup = true
+                        isShowingSettings = true
                     } label: {
                         ConnectionBadge(state: appModel.connectionState)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("打开设备配对设置")
+                    .accessibilityHint("打开设置")
+
+                    Button {
+                        isShowingSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 36, height: 36)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("设置")
                 }
                 .animation(
                     reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.4, dampingFraction: 0.8),
                     value: isWeatherEnabled && weather.snapshot != nil
                 )
 
-                if needsPairingPrompt {
-                    Button {
-                        isShowingDeviceSetup = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "iphone.and.arrow.forward")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(.blue)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("配对这台 iPhone")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Text("位置控制前必须完成")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(14)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
-                    }
-                    .buttonStyle(.plain)
-                }
             }
             .tiltParallax(parallax)
             .padding(.horizontal, 16)
@@ -264,7 +245,7 @@ struct HomeView: View {
                         destination: destination,
                         originName: routePlanner.origin?.name ?? "当前位置",
                         simulation: pathSimulation,
-                        isPaired: isPaired,
+                        isAvailable: isAvailable,
                         routeAlternatives: routePlanner.alternatives,
                         selectedRouteIndex: routePlanner.selectedIndex,
                         onSelectRoute: { selectRouteAlternative(at: $0) },
@@ -306,15 +287,22 @@ struct HomeView: View {
                         location: mapModel.selectedLocation,
                         lastLocation: isLocationSessionActive ? nil : appModel.resumeLocation,
                         isFavourite: mapModel.selectedLocation.map(appModel.isFavourite) ?? false,
-                        isPaired: isPaired,
+                        isAvailable: isAvailable,
+                        unavailableReason: appModel.wlocUnavailableMessage,
                         sessionPhase: appModel.deviceSession.phase,
-                        localDevVPNInstallURL: appModel.localDevVPNInstallURL,
                         isPreviewingWalkingRoute: routePlanner.isLoading,
                         isLocatingRouteOrigin: routePlanner.isLocatingOrigin,
                         walkingRouteError: routePlanner.errorMessage ?? unusableRouteMessage,
                         routeOrigin: routeOrigin,
                         routeOriginDistance: routeOriginDistance,
                         movementSummary: movementSummary,
+                        wlocConfirmed: appModel.deviceSession.isWlocSessionActive
+                            ? appModel.deviceSession.wlocLocationConfirmed
+                            : nil,
+                        wlocNeedsLocationRefresh: appModel.deviceSession.wlocNeedsLocationRefresh,
+                        wlocRestoringRealLocation: appModel.deviceSession.wlocRestoringRealLocation,
+                        wlocNeedsRestoreRefresh: appModel.deviceSession.wlocNeedsRestoreRefresh,
+                        wlocRealLocationRestoredNotice: appModel.deviceSession.wlocRealLocationRestoredNotice,
                         onToggleFavourite: {
                             guard let target = mapModel.selectedLocation else { return }
                             appModel.toggleFavourite(target)
@@ -335,11 +323,7 @@ struct HomeView: View {
                         onResumeLast: {
                             guard let target = appModel.resumeLocation else { return }
                             mapModel.show(target)
-                            if appModel.virtualPathAvailable {
-                                appModel.startVirtualLocationSession(at: target)
-                            } else {
-                                Task { await appModel.startLocationSession(at: target) }
-                            }
+                            appModel.startVirtualLocationSession(at: target)
                         },
                         onPreviewWalkingRoute: {
                             guard let target = mapModel.selectedLocation else { return }
@@ -363,14 +347,13 @@ struct HomeView: View {
                         },
                         onStart: {
                             guard let target = mapModel.selectedLocation else { return }
-                            if appModel.virtualPathAvailable {
-                                appModel.startVirtualLocationSession(at: target)
-                            } else {
-                                Task { await appModel.startLocationSession(at: target) }
-                            }
+                            appModel.startVirtualLocationSession(at: target)
                         },
                         onStop: {
                             appModel.stopLocationSession()
+                        },
+                        onLaunchLocationRefresh: {
+                            appModel.deviceSession.launchWlocLocationRefresh()
                         }
                     )
                     .collapsibleCard(isCollapsed: $isCardCollapsed)
@@ -450,38 +433,7 @@ struct HomeView: View {
                 }
             }
 
-            if let guidance = appModel.deviceSession.mobileDataGuidance {
-                Color.black.opacity(0.34)
-                    .ignoresSafeArea()
-
-                VStack {
-                    Spacer()
-                    MobileDataGuidanceView(
-                        guidance: guidance,
-                        onEnableTunnel: appModel.deviceSession.enableTunnel,
-                        onRetry: appModel.deviceSession.retryConnection,
-                        onUseMobileData: appModel.deviceSession.useMobileDataGuidance,
-                        onMobileDataOff: appModel.deviceSession.confirmMobileDataIsOff,
-                        onCancel: appModel.stopLocationSession,
-                        onDone: {
-                            if appModel.isRestoringInterruptedSession {
-                                appModel.completeInterruptedSessionRestorationAfterMobileData()
-                            } else {
-                                appModel.deviceSession.dismissMobileDataGuidance()
-                            }
-                        }
-                    )
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
-                }
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
-                .zIndex(10)
-            }
-
-            if
-                let recovery = appModel.interruptedSession,
-                appModel.deviceSession.mobileDataGuidance == nil
-            {
+            if let recovery = appModel.interruptedSession {
                 Color.black.opacity(0.34)
                     .ignoresSafeArea()
 
@@ -489,7 +441,7 @@ struct HomeView: View {
                     Spacer()
                     SessionRecoveryView(
                         recovery: recovery,
-                        isPaired: isPaired,
+                        isAvailable: isAvailable,
                         isResuming: isPreparingRecoveredWalk,
                         isRestoring: appModel.isRestoringInterruptedSession,
                         errorMessage: recoveredWalkError ?? appModel.interruptedSessionError,
@@ -527,7 +479,7 @@ struct HomeView: View {
         )
         .loopRunLayer(planner: loopRun, mapModel: mapModel)
         .task {
-            await appModel.restorePairingStatus()
+            await LocalTunnelController.shared.prepare()
             if let interruptedLocation = appModel.interruptedSession?.lastReportedLocation {
                 mapModel.center(on: interruptedLocation)
             } else if let lastLocation = appModel.resumeLocation {
@@ -536,9 +488,6 @@ struct HomeView: View {
             mapModel.prepareCurrentLocation(
                 recenter: appModel.resumeLocation == nil && appModel.interruptedSession == nil
             )
-            if isShowingDeviceSetup {
-                appModel.deviceSetupWasPresented()
-            }
             // 由快捷指令或 URL 冷启动进来时，onChange 已经错过了赋值时机。
             focusPendingTargetIfNeeded()
         }
@@ -642,7 +591,6 @@ struct HomeView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
-            appModel.deviceSession.appDidBecomeActive()
 
             guard shouldRefreshRealLocationWhenActive else { return }
             shouldRefreshRealLocationWhenActive = false
@@ -672,7 +620,7 @@ struct HomeView: View {
             MovementToolsSheet(
                 joystick: joystick,
                 startTarget: mapModel.selectedLocation ?? appModel.selectedTarget,
-                isPaired: isPaired,
+                isAvailable: isAvailable,
                 isLoopRunAvailable: !pathSimulation.locksDestination && !joystick.isRunning,
                 onBeginLoopRun: beginLoopRun,
                 onImportGPX: {
@@ -719,10 +667,6 @@ struct HomeView: View {
         } message: {
             Text("给这个地点起个好认的名字，比如公司、家。")
         }
-        .sheet(isPresented: $isShowingDeviceSetup) {
-            PairingSetupView()
-                .environment(appModel)
-        }
         .sheet(isPresented: $isShowingSettings) {
             SettingsView()
                 .environment(appModel)
@@ -746,27 +690,13 @@ struct HomeView: View {
         }
     }
 
-    /// 虚拟外设可用时不需要配对，不提示；只有两条路径都不通时，才提示先配对。
-    private var needsPairingPrompt: Bool {
-        guard !appModel.virtualPathAvailable else { return false }
-        switch appModel.pairingStatus {
-        case .notPaired, .failed:
-            return true
-        case .checking, .importing, .paired:
-            return false
-        }
-    }
-
     /// 收起顶部的红色提示（地图错误与外部入口错误一起收）。
     private func dismissErrorBanner() {
         mapModel.errorMessage = nil
         appModel.clearExternalEntryError()
     }
 
-    private var isPaired: Bool {
-        if case .paired = appModel.pairingStatus { return true }
-        return appModel.virtualPathAvailable
-    }
+    private var isAvailable: Bool { appModel.wlocAvailable }
 
     private var shouldShowRealLocation: Bool {
         switch appModel.deviceSession.phase {
@@ -827,6 +757,9 @@ struct HomeView: View {
             || isLocationSessionActive
             || routeOrigin != nil
             || appModel.resumeLocation != nil
+            || appModel.deviceSession.wlocRestoringRealLocation
+            || appModel.deviceSession.wlocNeedsRestoreRefresh
+            || appModel.deviceSession.wlocRealLocationRestoredNotice
     }
 
     /// 底部的搜索栏与补全列表；补全列表浮在搜索栏上面。
@@ -924,7 +857,7 @@ struct HomeView: View {
         if showsRouteAlternatives {
             ForEach(unselectedRouteAlternatives, id: \.offset) { item in
                 MapPolyline(item.element.route)
-                    .stroke(Color.blue.opacity(0.35), lineWidth: 6)
+                    .stroke(Color.wlocAccentDeep.opacity(0.35), lineWidth: 6)
             }
         }
     }
@@ -1368,7 +1301,7 @@ struct HomeView: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "scribble.variable")
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.wlocAccentDeep)
                 Text("手绘路径")
                     .font(.subheadline.weight(.semibold))
                 Spacer(minLength: 8)
@@ -1392,6 +1325,8 @@ struct HomeView: View {
 
                 Button("完成") { finishDrawing() }
                     .buttonStyle(.borderedProminent)
+                    .tint(.wlocAccent)
+                    .foregroundStyle(.wlocOnAccent)
                     .disabled(!drawing.canFinish)
             }
         }
@@ -1427,7 +1362,7 @@ struct HomeView: View {
     private var loopRunCard: some View {
         LoopRunCard(
             planner: loopRun,
-            isPaired: isPaired,
+            isAvailable: isAvailable,
             isFavourite: loopRun.start.map { appModel.isFavourite($0) } ?? false,
             onStart: startLoopRun,
             onToggleFavourite: {

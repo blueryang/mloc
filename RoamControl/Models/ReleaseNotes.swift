@@ -28,39 +28,34 @@ struct ReleaseNote {
 /// 用户升级后首次打开应用会自动看到一次，之后不再打扰。
 enum ReleaseNotes {
     static let current = ReleaseNote(
-        version: "1.3",
-        build: "38",
-        summary: "这版新增不配对方案和无码配对，支持 iPad，首页也按苹果地图的样子重排了。",
+        version: "1.4",
+        build: "43",
+        summary: "这版只保留本机隧道 + WLOC MITM（CVE-2026-114015），新增灵动岛刷新引导与系统版本限制。",
         highlights: [
             ReleaseNote.Highlight(
                 symbol: "location.fill",
-                title: "不配对也能用",
-                detail: "首页选点、开始模拟即可，不用配对，也不用开 VPN。目前只支持固定位置，路线、跑步环线和摇杆仍需要配对。"
+                title: "只走本机隧道 MITM",
+                detail: "移除了配对与虚拟外设路径；固定位置、路线、跑步环线和摇杆全部通过 WlocTunnel 扩展内的 Go 代理改写 WLOC 响应。"
             ),
             ReleaseNote.Highlight(
-                symbol: "iphone.and.arrow.forward",
-                title: "无码配对",
-                detail: "iOS 27 及以上可用。点「与 wloc 配对」后按系统提示确认，不用输入六位码。原来的配对码方式照常保留。"
+                symbol: "waveform.path.ecg.rectangle",
+                title: "灵动岛刷新定位",
+                detail: "模拟位置长时间未生效时，灵动岛/锁屏会引导关闭「定位服务」10 秒再打开，并自动确认结果。"
             ),
             ReleaseNote.Highlight(
-                symbol: "mappin.circle.fill",
-                title: "支持 iPad",
-                detail: "iPad 也能安装使用。首页的卡片和按钮在大屏上限宽，不会铺满整个屏幕。"
+                symbol: "location.slash.circle",
+                title: "停止后检测真实定位",
+                detail: "停止模拟后检测系统是否仍缓存模拟位置；若未恢复，同样用灵动岛引导刷新，并在生效前持续提示。"
             ),
             ReleaseNote.Highlight(
-                symbol: "location.fill",
-                title: "首页改成苹果地图式",
-                detail: "搜索栏放在底部，选中地点时才弹出卡片，天气在左上角。"
+                symbol: "lock.shield",
+                title: "跟随 CVE 上游限制版本",
+                detail: "仅支持 iOS/iPadOS 27.3.1、18.7.13、17.7.12 之前的系统；修复版本会拒绝畸形证书链。"
             ),
             ReleaseNote.Highlight(
-                symbol: "hand.tap",
-                title: "红字提示可以关",
-                detail: "「仍在查找你的真实位置」右侧有 ×，6 秒后也会自动收起。停止模拟后不再弹出。"
-            ),
-            ReleaseNote.Highlight(
-                symbol: "checkmark.shield.fill",
-                title: "底层连接库升级",
-                detail: "设备连接用的库升到 0.1.68，配对和隧道相关的上游修复一并带入。界面和用法没有变化。"
+                symbol: "text.book.closed.fill",
+                title: "致谢与说明更新",
+                detail: "设置 → 关于新增 CVE-2026-114015 开源地址 credit，README 补充构建、使用与日志排查说明。"
             ),
         ]
     )

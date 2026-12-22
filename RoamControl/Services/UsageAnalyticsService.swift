@@ -5,7 +5,6 @@ enum UsageAnalyticsEvent: String {
     case participationStarted = "RoamControl.Analytics.participationStarted"
     case appActivated = "RoamControl.App.activated"
     case onboardingCompleted = "RoamControl.Onboarding.completed"
-    case pairingCompleted = "RoamControl.Pairing.completed"
     case fixedLocationStarted = "RoamControl.Location.fixedStarted"
     case walkingStarted = "RoamControl.Location.walkingStarted"
     case activeLocationUpdated = "RoamControl.Location.activeUpdated"
@@ -15,7 +14,7 @@ enum UsageAnalyticsEvent: String {
 ///
 /// This client does not use a third-party SDK so disabling statistics takes
 /// effect immediately and no automatic device metadata can be added. It never
-/// accepts locations, search text, pairing data, device names or free-form
+/// accepts locations, search text, device data, device names or free-form
 /// parameters.
 @MainActor
 final class UsageAnalyticsService {

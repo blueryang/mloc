@@ -23,6 +23,7 @@ struct StatusCard: View {
     private var title: String {
         switch state {
         case .notConfigured: "未配置"
+        case .unsupported: "系统版本不支持"
         case .ready: "就绪"
         case .connecting: "正在连接"
         case .active: "位置会话进行中"
@@ -32,10 +33,11 @@ struct StatusCard: View {
 
     private var detail: String {
         switch state {
-        case .notConfigured: "尚未加入配对支持。"
-        case .ready: "已配对的设备可用。"
-        case .connecting: "wloc 正在准备安全设备会话。"
-        case .active: "wloc 正在控制该会话。"
+        case .notConfigured: "当前安装包缺少 WlocTunnel 扩展。"
+        case .unsupported: WlocCompatibility.unsupportedMessage
+        case .ready: "WLOC MITM 已就绪。"
+        case .connecting: "MLoc 正在准备本机隧道与 WLOC 代理。"
+        case .active: "MLoc 正在模拟位置。"
         case .failed(let message): message
         }
     }
@@ -43,6 +45,7 @@ struct StatusCard: View {
     private var iconName: String {
         switch state {
         case .notConfigured: "circle.dashed"
+        case .unsupported: "xmark.circle"
         case .ready: "checkmark.circle.fill"
         case .connecting: "arrow.triangle.2.circlepath"
         case .active: "location.fill"
@@ -53,9 +56,10 @@ struct StatusCard: View {
     private var tint: Color {
         switch state {
         case .notConfigured: .secondary
+        case .unsupported: .red
         case .ready: .green
         case .connecting: .blue
-        case .active: .blue
+        case .active: .wlocAccentDeep
         case .failed: .red
         }
     }

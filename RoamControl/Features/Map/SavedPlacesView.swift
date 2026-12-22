@@ -55,7 +55,7 @@ struct SavedPlacesView: View {
                                 } label: {
                                     Label("修改备注", systemImage: "pencil")
                                 }
-                                .tint(.blue)
+                                .tint(.wlocAccentDeep)
                             }
                             .contextMenu {
                                 Button {
@@ -231,7 +231,7 @@ private struct SavedPlaceRow: View {
             Button(action: onSelect) {
                 HStack(spacing: 12) {
                     Image(systemName: symbol)
-                        .foregroundStyle(symbol.hasPrefix("heart") ? .pink : .blue)
+                        .foregroundStyle(symbol.hasPrefix("heart") ? .pink : .wlocAccentDeep)
                         .frame(width: 24)
 
                     VStack(alignment: .leading, spacing: 3) {
@@ -255,7 +255,7 @@ private struct SavedPlaceRow: View {
             if let onEditRemark {
                 Button(action: onEditRemark) {
                     Image(systemName: "pencil")
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.wlocAccentDeep)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)

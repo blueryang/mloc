@@ -68,7 +68,7 @@ enum DockEntry: String, Codable, CaseIterable, Identifiable {
     /// 图标底色。iOS 系统色、纯色，不要渐变与高光：扁平风格，也跟随深浅模式。
     var tint: Color {
         switch self {
-        case .globe: return .blue
+        case .globe: return .wlocAccentDeep
         case .movement: return .green
         case .saved: return .pink
         case .settings: return .gray

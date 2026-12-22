@@ -4,7 +4,7 @@ struct SessionRecoveryView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let recovery: SessionRecoveryRecord
-    let isPaired: Bool
+    let isAvailable: Bool
     let isResuming: Bool
     let isRestoring: Bool
     let errorMessage: String?
@@ -117,8 +117,10 @@ struct SessionRecoveryView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.wlocAccent)
+                .foregroundStyle(.wlocOnAccent)
                 .controlSize(.large)
-                .disabled(!isPaired)
+                .disabled(!isAvailable)
 
                 Button(role: .destructive, action: onRestore) {
                     Label("恢复真实位置", systemImage: "location.slash.fill")
@@ -126,15 +128,15 @@ struct SessionRecoveryView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
-                .disabled(!isPaired)
+                .disabled(!isAvailable)
 
                 Button("我的真实位置已恢复", action: onAlreadyRestored)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
-            if !isPaired {
-                Label("在恢复或还原会话前，请先配对这台 iPhone。", systemImage: "iphone.and.arrow.forward")
+            if !isAvailable {
+                Label("当前系统不支持 WLOC 定位（仅支持修复 CVE-2026-114015 之前的版本）。", systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -159,10 +161,10 @@ struct SessionRecoveryView: View {
     private var summaryText: String {
         if let destination = recovery.destination, recovery.isWalkingRoute {
             let mode = recovery.resolvedMode.title
-            return "wloc 在\(mode)前往 \(destination.name) 时未收到正常结束信号。你可以从上次保存的位置点继续，或安全恢复真实位置。"
+            return "MLoc 在\(mode)前往 \(destination.name) 时未收到正常结束信号。你可以从上次保存的位置点继续，或安全恢复真实位置。"
         }
 
-        return "wloc 未收到位置 \(recovery.lastReportedLocation.name) 的正常结束信号。请选择这台 iPhone 接下来的操作。"
+        return "MLoc 未收到位置 \(recovery.lastReportedLocation.name) 的正常结束信号。请选择这台 iPhone 接下来的操作。"
     }
 
     private var resumeTitle: String {
@@ -174,7 +176,7 @@ struct SessionRecoveryView: View {
             if dynamicTypeSize.isAccessibilitySize {
                 HStack(alignment: .top, spacing: 11) {
                     Image(systemName: symbol)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.wlocAccentDeep)
                         .frame(width: 22)
 
                     VStack(alignment: .leading, spacing: 3) {
@@ -190,7 +192,7 @@ struct SessionRecoveryView: View {
             } else {
                 HStack(spacing: 11) {
                     Image(systemName: symbol)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.wlocAccentDeep)
                         .frame(width: 22)
 
                     Text(title)

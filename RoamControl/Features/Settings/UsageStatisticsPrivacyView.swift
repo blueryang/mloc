@@ -5,7 +5,7 @@ struct UsageStatisticsPrivacyView: View {
         List {
             Section {
                 Label {
-                    Text("启用共享后，wloc 仅发送一小组固定的匿名活动计数。")
+                    Text("启用共享后，MLoc 仅发送一小组固定的匿名活动计数。")
                 } icon: {
                     Image(systemName: "checkmark.shield.fill")
                         .foregroundStyle(.green)
@@ -18,7 +18,6 @@ struct UsageStatisticsPrivacyView: View {
                 privacyRow("应用打开或回到前台", symbol: "app.badge.checkmark")
                 privacyRow("应用版本与构建号", symbol: "number")
                 privacyRow("介绍已完成", symbol: "sparkles")
-                privacyRow("配对已完成", symbol: "iphone.and.arrow.forward")
                 privacyRow("固定位置或移动会话已开始", symbol: "figure.walk")
                 privacyRow("已更新当前模拟位置", symbol: "location.fill")
             }
@@ -26,7 +25,6 @@ struct UsageStatisticsPrivacyView: View {
             Section("从不共享") {
                 privacyRow("坐标或地点名称", symbol: "mappin.slash")
                 privacyRow("搜索、收藏、历史或路线", symbol: "magnifyingglass")
-                privacyRow("配对记录或 PIN 码", symbol: "key.slash")
                 privacyRow("Apple ID、设备名称或个人信息", symbol: "person.crop.circle.badge.xmark")
                 privacyRow("诊断报告", symbol: "doc.text.magnifyingglass")
             }

@@ -1,4 +1,4 @@
-﻿import SwiftUI
+import SwiftUI
 
 struct OnboardingView: View {
     @Environment(AppModel.self) private var appModel
@@ -14,83 +14,63 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.blue.opacity(0.16),
-                    Color.cyan.opacity(0.07),
-                    Color(uiColor: .systemBackground)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                ZStack {
-                    Text("WLOC")
-                        .font(.caption.weight(.bold))
-                        .tracking(2.2)
-                        .foregroundStyle(.secondary)
-
-                    if isReplay {
-                        HStack {
-                            Spacer()
-                            Button {
-                                dismiss()
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.title2)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 44, height: 44)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("关闭介绍")
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-
-                TabView(selection: $selectedPage) {
-                    ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
-                        OnboardingPageView(page: page)
-                            .tag(index)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-
-                VStack(spacing: 22) {
-                    HStack(spacing: 8) {
-                        ForEach(pages.indices, id: \.self) { index in
-                            Capsule()
-                                .fill(index == selectedPage ? Color.blue : Color.secondary.opacity(0.25))
-                                .frame(width: index == selectedPage ? 24 : 8, height: 8)
-                                .animation(
-                                    reduceMotion ? nil : .spring(response: 0.3),
-                                    value: selectedPage
-                                )
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("第 \(selectedPage + 1) 页，共 \(pages.count) 页")
-
+        VStack(spacing: 0) {
+            if isReplay {
+                HStack {
+                    Spacer()
                     Button {
-                        advance()
+                        dismiss()
                     } label: {
-                        HStack {
-                            Text(finalButtonTitle)
-                            Image(systemName: finalButtonSymbol)
-                        }
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭")
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            }
+
+            TabView(selection: $selectedPage) {
+                ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
+                    OnboardingPageView(page: page)
+                        .tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+
+            VStack(spacing: 22) {
+                HStack(spacing: 8) {
+                    ForEach(pages.indices, id: \.self) { index in
+                        Capsule()
+                            .fill(index == selectedPage ? Color.wlocAccent : Color.secondary.opacity(0.25))
+                            .frame(width: index == selectedPage ? 24 : 8, height: 8)
+                            .animation(
+                                reduceMotion ? nil : .spring(response: 0.3),
+                                value: selectedPage
+                            )
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("第 \(selectedPage + 1) 页，共 \(pages.count) 页")
+
+                Button {
+                    advance()
+                } label: {
+                    Text(buttonTitle)
                         .font(.headline)
                         .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 28)
+                .buttonStyle(.borderedProminent)
+                .tint(.wlocAccent)
+                .foregroundStyle(.wlocOnAccent)
+                .controlSize(.large)
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
         }
     }
 
@@ -105,27 +85,18 @@ struct OnboardingView: View {
             } else {
                 appModel.completeOnboarding()
             }
+        } else if reduceMotion {
+            selectedPage += 1
         } else {
-            if reduceMotion {
+            withAnimation {
                 selectedPage += 1
-            } else {
-                withAnimation {
-                    selectedPage += 1
-                }
             }
         }
     }
 
-    private var finalButtonTitle: String {
+    private var buttonTitle: String {
         if !isLastPage { return "继续" }
-        if isReplay { return "完成" }
-        return "开始使用"
-    }
-
-    private var finalButtonSymbol: String {
-        if !isLastPage { return "arrow.right" }
-        if isReplay { return "checkmark" }
-        return "checkmark"
+        return isReplay ? "完成" : "开始"
     }
 }
 
@@ -137,45 +108,42 @@ private struct OnboardingPageView: View {
     var body: some View {
         GeometryReader { geometry in
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 30) {
+                VStack(spacing: 28) {
                     Spacer(minLength: 20)
 
                     Image(systemName: page.symbol)
                         .font(.system(
-                            size: dynamicTypeSize.isAccessibilitySize ? 46 : 64,
+                            size: dynamicTypeSize.isAccessibilitySize ? 44 : 58,
                             weight: .semibold
                         ))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(page.tint)
                         .frame(
-                            width: dynamicTypeSize.isAccessibilitySize ? 96 : 132,
-                            height: dynamicTypeSize.isAccessibilitySize ? 96 : 132
+                            width: dynamicTypeSize.isAccessibilitySize ? 96 : 128,
+                            height: dynamicTypeSize.isAccessibilitySize ? 96 : 128
                         )
                         .background(
-                            LinearGradient(
-                                colors: page.colors,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
+                            page.tint.opacity(0.12),
                             in: RoundedRectangle(
-                                cornerRadius: dynamicTypeSize.isAccessibilitySize ? 26 : 34,
+                                cornerRadius: dynamicTypeSize.isAccessibilitySize ? 26 : 32,
                                 style: .continuous
                             )
                         )
-                        .shadow(color: page.colors[0].opacity(0.28), radius: 24, y: 14)
                         .accessibilityHidden(true)
 
-                    VStack(spacing: 14) {
+                    VStack(spacing: 12) {
                         Text(page.title)
                             .font(.largeTitle.bold())
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Text(page.message)
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .lineSpacing(4)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if !page.message.isEmpty {
+                            Text(page.message)
+                                .font(.title3)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .lineSpacing(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(.horizontal, 28)
 
@@ -193,9 +161,9 @@ private struct OnboardingPageView: View {
     }
 
     private var usageStatisticsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Toggle(
-                "共享匿名使用统计",
+                "使用统计",
                 isOn: Binding(
                     get: { appModel.sharesAnonymousUsageStatistics },
                     set: appModel.setSharesAnonymousUsageStatistics
@@ -203,15 +171,10 @@ private struct OnboardingPageView: View {
             )
             .font(.headline)
 
-            Label {
-                Text("默认关闭。绝不包含位置、搜索、路线、配对数据或个人信息。")
-            } icon: {
-                Image(systemName: "hand.raised.fill")
-                    .foregroundStyle(.green)
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("只发送匿名的功能使用次数。\n随时可在设置里关闭。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(18)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -223,49 +186,48 @@ private struct OnboardingPage {
     let symbol: String
     let title: String
     let message: String
-    let colors: [Color]
+    let tint: Color
     let showsUsageStatisticsControl: Bool
 
     init(
         symbol: String,
         title: String,
         message: String,
-        colors: [Color],
+        tint: Color,
         showsUsageStatisticsControl: Bool = false
     ) {
         self.symbol = symbol
         self.title = title
         self.message = message
-        self.colors = colors
+        self.tint = tint
         self.showsUsageStatisticsControl = showsUsageStatisticsControl
     }
 
     static var pages: [OnboardingPage] {
-        let connectPage = OnboardingPage(
-            symbol: "bolt.fill",
-            title: "安装即用",
-            message: "直接在本机注入位置，无需配对、无需 VPN，蜂窝网络下同样可用。",
-            colors: [.green, .teal]
-        )
-        return [
+        [
             OnboardingPage(
-                symbol: "location.viewfinder",
-                title: "欢迎使用 wloc",
-                message: "在一张简洁的地图上，选择你的 iPhone 应出现的位置。",
-                colors: [.blue, .cyan]
+                symbol: "mappin.and.ellipse",
+                title: "选个位置",
+                message: "在地图上点一下，把这台 iPhone 定到那里。",
+                tint: .wlocAccentDeep
             ),
             OnboardingPage(
-                symbol: "map.fill",
-                title: "选择任意地点",
-                message: "搜索目的地或点按地图，然后将其保存为目标位置。",
-                colors: [.indigo, .blue]
+                symbol: "magnifyingglass",
+                title: "搜索或收藏",
+                message: "搜地名或直接点地图，常去的地方存下来随时用。",
+                tint: .wlocAccentDeep
             ),
-            connectPage,
             OnboardingPage(
-                symbol: "hand.raised.fill",
-                title: "隐私优先设计",
-                message: "选择是否以匿名活动计数帮助改进 wloc。仅在你开启后才会开始共享，之后可在「设置」中更改。",
-                colors: [.indigo, .purple],
+                symbol: "checkmark.shield.fill",
+                title: "开始之前",
+                message: "首次使用会让你添加一个 VPN 配置，点允许即可。",
+                tint: .teal
+            ),
+            OnboardingPage(
+                symbol: "chart.bar.fill",
+                title: "使用统计",
+                message: "",
+                tint: .purple,
                 showsUsageStatisticsControl: true
             )
         ]

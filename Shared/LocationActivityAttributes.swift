@@ -36,6 +36,12 @@ struct LocationActivityAttributes: ActivityAttributes {
         var compactText: String
         /// 收起态右侧改放系统计时（设置选了「计时」）；为真时忽略 `compactText`。
         var compactTimer: Bool
+        /// 以下字段非 nil 时表示当前卡片是「定位服务刷新引导」，而不是普通位置模拟卡片。
+        /// 用可选字段是为了兼容旧版本已存在的实时活动状态。
+        var refreshGuideStep: Int? = nil
+        var refreshGuideCountdown: Int? = nil
+        var refreshGuideHeadline: String? = nil
+        var refreshGuideSubtitle: String? = nil
     }
 
     /// 会话开始时间，卡片上的「已持续」计时由系统按它自己走，不烧更新配额。

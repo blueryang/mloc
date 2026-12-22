@@ -17,7 +17,57 @@ enum TunnelConfiguration {
     static let defaultPeerIP = "10.7.0.1/32"
 
     /// VPN 配置在系统设置里显示的名称。
-    static let displayName = "wloc 本机隧道"
+    static let displayName = "MLoc"
+
+    // MARK: - WLOC MITM（CVE-2026-114015）
+
+    /// 本次隧道是否同时启用 WLOC MITM 代理。
+    static let wlocMitmEnabledKey = "WlocMitmEnabled"
+    /// 代理目标坐标（JSON 编码的 WlocMitmTarget）。
+    static let wlocTargetKey = "WlocTarget"
+    /// 扩展内 Go MITM 代理监听的本机端口。
+    static let wlocProxyPort: UInt16 = 19090
+    /// 扩展内 Go 管理接口（日志/目标更新）监听的本机端口。
+    static let wlocAdminPort: UInt16 = 19091
+    /// 需要走代理改写的 Apple 网络定位域名。
+    static let wlocHosts = ["gs-loc.apple.com", "gs-loc-cn.apple.com"]
+
+    static func encodeWlocTarget(_ target: WlocMitmTarget) -> String {
+        guard let data = try? JSONEncoder().encode(target) else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    static func encodeWlocTargetData(_ target: WlocMitmTarget) -> Data? {
+        try? JSONEncoder().encode(target)
+    }
+
+    static func decodeWlocTarget(_ text: String?) -> WlocMitmTarget? {
+        guard let text, let data = text.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(WlocMitmTarget.self, from: data)
+    }
+}
+
+/// WLOC 代理使用的目标坐标（WGS-84，已经过 GCJ-02 反算与扰动）。
+struct WlocMitmTarget: Codable, Equatable {
+    var latitude: Double
+    var longitude: Double
+    var horizontalAccuracy: Double
+    var verticalAccuracy: Double
+    var altitude: Double
+
+    init(
+        latitude: Double,
+        longitude: Double,
+        horizontalAccuracy: Double = 4,
+        verticalAccuracy: Double = 10,
+        altitude: Double = 480
+    ) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.horizontalAccuracy = horizontalAccuracy
+        self.verticalAccuracy = verticalAccuracy
+        self.altitude = altitude
+    }
 }
 
 /// 一个 CIDR 端点。

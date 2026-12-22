@@ -7,10 +7,8 @@ import Observation
 
 /// 管理内置的本机回环隧道。
 ///
-/// 隧道由 `WlocTunnel` 扩展提供，而该扩展只存在于企业签名版本里——它需要
-/// `packet-tunnel-provider` 与 `allow-vpn` 两个 entitlement，免费开发者证书
-/// 签不出来。标准版的包里没有这个扩展，此时 `isBundled` 为 false，界面不显示
-/// 相关入口，用户继续用 LocalDevVPN 或 ClashMi 提供隧道。
+/// 隧道由 `WlocTunnel` 扩展提供，WLOC MITM Go 代理运行在该扩展内。安装包必须包含
+/// 该扩展并具备 `packet-tunnel-provider` 与 `allow-vpn` entitlement。
 @MainActor
 @Observable
 final class LocalTunnelController {
@@ -46,6 +44,8 @@ final class LocalTunnelController {
     private(set) var status: Status
     private(set) var interfaceAddress: String
     private(set) var peerAddress: String
+    /// 当前这条隧道是否运行在 WLOC MITM 模式（带代理配置）。
+    private(set) var wlocMode = false
 
     /// 这条隧道是不是 wloc 为自己的位置会话临时拉起来的。
     /// 只有记了这一笔的隧道才会在会话结束时被收掉，见 `startForSession()`。
@@ -133,14 +133,44 @@ final class LocalTunnelController {
 
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            let existing = managers.first { candidate in
+            let matching = managers.filter { candidate in
                 let proto = candidate.protocolConfiguration as? NETunnelProviderProtocol
-                return proto?.providerBundleIdentifier == Self.bundledProviderIdentifier
+                if proto?.providerBundleIdentifier == Self.bundledProviderIdentifier {
+                    return true
+                }
+                return candidate.localizedDescription == TunnelConfiguration.displayName
             }
 
-            manager = existing
-            observeStatus(of: existing)
-            status = existing.map { Self.status(from: $0.connection.status) } ?? .notConfigured
+            // 旧版本在 manager 未加载时每次启动都可能新建一份 VPN 配置，
+            // 系统设置里因此会积攒多条「wloc 本机隧道」。这里只保留一条：
+            // 优先保留正在使用/正在断开的那条，其余删除。
+            let kept: NETunnelProviderManager?
+            if matching.count > 1 {
+                let active = matching.first { candidate in
+                    switch candidate.connection.status {
+                    case .connected, .connecting, .reasserting, .disconnecting:
+                        return true
+                    default:
+                        return false
+                    }
+                }
+                kept = active ?? matching.first
+                for candidate in matching where candidate !== kept {
+                    switch candidate.connection.status {
+                    case .connected, .connecting, .reasserting:
+                        candidate.connection.stopVPNTunnel()
+                    default:
+                        break
+                    }
+                    try? await candidate.removeFromPreferences()
+                }
+            } else {
+                kept = matching.first
+            }
+
+            manager = kept
+            observeStatus(of: kept)
+            status = kept.map { Self.status(from: $0.connection.status) } ?? .notConfigured
         } catch {
             status = .failed(Self.message(for: error))
         }
@@ -152,9 +182,14 @@ final class LocalTunnelController {
             return
         }
 
+        if manager == nil {
+            await prepare()
+        }
+        await settleExistingTunnelIfNeeded()
         status = .connecting
         do {
-            let manager = try await installedManager()
+            let manager = try await installedManager(wlocTarget: nil)
+            wlocMode = false
             // 地址随本次启动下发，扩展进程读不到主 app 的 UserDefaults。
             try manager.connection.startVPNTunnel(options: [
                 TunnelConfiguration.ifaceIPKey: interfaceAddress as NSString,
@@ -165,11 +200,126 @@ final class LocalTunnelController {
         }
     }
 
+    /// 以 WLOC MITM 模式启动本机隧道：系统把 gs-loc 域名的 HTTPS 请求交给扩展内的 Go 代理，
+    /// 代理利用 CVE-2026-114015 的畸形证书链通过证书校验并返回目标坐标。
+    func startWloc(target: WlocMitmTarget) async -> Bool {
+        guard Self.isBundled else {
+            status = .unavailable
+            return false
+        }
+
+        // 新进程里 manager 往往还是 nil：先载入系统里已有的 VPN 配置，
+        // 否则会误判成 disconnected 再新建一份配置，旧隧道仍在 connecting/disconnecting
+        // 时 startVPNTunnel 必然失败。这是「第一次开 VPN 失败，杀掉重开第二次才成功」的根因。
+        if manager == nil {
+            await prepare()
+        }
+        // 隧道已经在跑（可能是普通模式或旧的 WLOC 模式）时先停掉，带着新配置重新拉起。
+        await settleExistingTunnelIfNeeded()
+        if status == .disconnecting {
+            status = .failed("VPN 正在断开，请稍候片刻后重试。")
+            return false
+        }
+
+        ownedBySession = true
+        wlocMode = true
+        status = .connecting
+        do {
+            let manager = try await installedManager(wlocTarget: target)
+            let targetText = TunnelConfiguration.encodeWlocTarget(target)
+            try manager.connection.startVPNTunnel(options: [
+                TunnelConfiguration.ifaceIPKey: interfaceAddress as NSString,
+                TunnelConfiguration.peerIPKey: peerAddress as NSString,
+                TunnelConfiguration.wlocMitmEnabledKey: "1" as NSString,
+                TunnelConfiguration.wlocTargetKey: targetText as NSString
+            ])
+        } catch {
+            wlocMode = false
+            ownedBySession = false
+            status = .failed(Self.message(for: error))
+            return false
+        }
+        let ok = await waitUntilConnected()
+        if ok {
+            // 隧道起来后再通过管理接口补发一次目标，避免启动配置丢失时没有坐标。
+            updateWlocTarget(target)
+            return true
+        }
+        // 启动失败/超时后确保系统隧道收尾，避免停在 disconnecting 卡住下一次尝试。
+        if status == .connecting || status == .disconnecting {
+            manager?.connection.stopVPNTunnel()
+            await waitUntilDisconnected()
+        }
+        wlocMode = false
+        ownedBySession = false
+        return false
+    }
+
+    /// 把新的目标坐标发给正在运行的隧道扩展。
+    func updateWlocTarget(_ target: WlocMitmTarget) {
+        guard
+            let url = URL(string: "http://127.0.0.1:\(TunnelConfiguration.wlocAdminPort)/target"),
+            let data = TunnelConfiguration.encodeWlocTargetData(target)
+        else { return }
+        var request = URLRequest(url: url, timeoutInterval: 1.5)
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        Self.adminSession.dataTask(with: request).resume()
+    }
+
+    /// 读取隧道扩展里 Go MITM 代理的日志（最近 64KB）。
+    func fetchWlocLog(completion: @escaping (String) -> Void) {
+        let currentStatus = status
+        guard let url = URL(string: "http://127.0.0.1:\(TunnelConfiguration.wlocAdminPort)/log") else {
+            completion("WLOC 隧道未运行（状态：\(Self.statusLabel(currentStatus))），暂无日志。\n请先选点并开始位置模拟，再打开本页。")
+            return
+        }
+        var request = URLRequest(url: url, timeoutInterval: 2)
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        Self.adminSession.dataTask(with: request) { data, _, error in
+            let text: String
+            if let data {
+                text = String(decoding: data, as: UTF8.self)
+            } else {
+                text = "无法连接 WLOC 管理接口（\(error?.localizedDescription ?? "未知错误")）\n隧道状态：\(Self.statusLabel(currentStatus))"
+            }
+            DispatchQueue.main.async { completion(text) }
+        }.resume()
+    }
+
+    func clearWlocLog() {
+        guard let url = URL(string: "http://127.0.0.1:\(TunnelConfiguration.wlocAdminPort)/log/clear") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 1.5)
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        Self.adminSession.dataTask(with: request).resume()
+    }
+
+    /// 访问扩展内 Go 管理接口的本机直连会话（不走任何代理）。
+    private static let adminSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        configuration.timeoutIntervalForRequest = 2
+        configuration.timeoutIntervalForResource = 3
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }()
+
     func stop() {
         ownedBySession = false
+        wlocMode = false
         guard let manager else { return }
-        status = .disconnecting
-        manager.connection.stopVPNTunnel()
+        switch manager.connection.status {
+        case .disconnected:
+            status = .disconnected
+        case .invalid:
+            status = .notConfigured
+        case .disconnecting:
+            status = .disconnecting
+        default:
+            status = .disconnecting
+            manager.connection.stopVPNTunnel()
+        }
     }
 
     /// 为位置会话启用隧道，返回是否连上。
@@ -179,7 +329,14 @@ final class LocalTunnelController {
     /// 里开的，多半为了让别的 sideload 工具（StikDebug 一类）共用这个地址，
     /// 会话一结束就给人拆掉会坏事。
     func startForSession() async -> Bool {
-        if status == .connected { return true }
+        if manager == nil {
+            await prepare()
+        }
+        if status == .connected {
+            if !wlocMode { return true }
+            stop()
+            await waitUntilDisconnected()
+        }
         ownedBySession = true
         await start()
         return await waitUntilConnected()
@@ -202,22 +359,74 @@ final class LocalTunnelController {
     /// 设备、下发坐标）一旦在隧道就绪前执行，会因为对端地址不可达而失败，所以要
     /// 等。快捷指令与位置会话两边都要这么等，放在这里共用。
     func startAndWait() async -> Bool {
-        if status == .connected { return true }
+        if manager == nil {
+            await prepare()
+        }
+        if status == .connected {
+            if !wlocMode { return true }
+            stop()
+            await waitUntilDisconnected()
+        }
         await start()
         return await waitUntilConnected()
     }
 
+    private func waitUntilDisconnected() async {
+        for _ in 0..<60 {  // × 200 毫秒 ≈ 12 秒
+            if let manager {
+                status = Self.status(from: manager.connection.status)
+            }
+            switch status {
+            case .disconnected, .notConfigured, .failed:
+                return
+            default:
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    /// 系统里已有隧道时：connected 先停掉等待断开，disconnecting 只等待，`status` 同步真实状态。
+    private func settleExistingTunnelIfNeeded() async {
+        guard let manager else { return }
+        switch manager.connection.status {
+        case .connected, .connecting, .reasserting:
+            status = .disconnecting
+            manager.connection.stopVPNTunnel()
+            await waitUntilDisconnected()
+        case .disconnecting:
+            status = .disconnecting
+            await waitUntilDisconnected()
+        default:
+            status = Self.status(from: manager.connection.status)
+        }
+    }
+
     /// 等到隧道连上，或确定连不上。
     func waitUntilConnected() async -> Bool {
+        var disconnectedPolls = 0
         for _ in 0..<40 {  // × 250 毫秒 ≈ 10 秒
+            if let manager {
+                status = Self.status(from: manager.connection.status)
+            }
             switch status {
             case .connected:
                 return true
             case .failed, .unavailable:
                 return false
-            case .notConfigured, .disconnected, .connecting, .disconnecting:
+            case .notConfigured:
+                return false
+            case .disconnected:
+                // startVPNTunnel 刚返回时系统可能还没来得及切到 connecting，给约 1 秒余量。
+                disconnectedPolls += 1
+                if disconnectedPolls >= 4 { return false }
+                try? await Task.sleep(for: .milliseconds(250))
+            case .connecting, .disconnecting:
+                disconnectedPolls = 0
                 try? await Task.sleep(for: .milliseconds(250))
             }
+        }
+        if let manager {
+            status = Self.status(from: manager.connection.status)
         }
         return status == .connected
     }
@@ -225,7 +434,7 @@ final class LocalTunnelController {
     // MARK: - 私有
 
     /// 取出已保存的配置，没有就建一个。地址每次都写回，改过之后才会生效。
-    private func installedManager() async throws -> NETunnelProviderManager {
+    private func installedManager(wlocTarget: WlocMitmTarget?) async throws -> NETunnelProviderManager {
         let target = manager ?? NETunnelProviderManager()
 
         let proto = (target.protocolConfiguration as? NETunnelProviderProtocol)
@@ -233,10 +442,15 @@ final class LocalTunnelController {
         proto.providerBundleIdentifier = Self.bundledProviderIdentifier
         // 回环隧道没有真正的服务端，这里只是 NEVPNProtocol 的必填项。
         proto.serverAddress = CIDREndpoint(peerAddress)?.ip ?? peerAddress
-        proto.providerConfiguration = [
+        var providerConfig: [String: Any] = [
             TunnelConfiguration.ifaceIPKey: interfaceAddress,
             TunnelConfiguration.peerIPKey: peerAddress
         ]
+        if let wlocTarget {
+            providerConfig[TunnelConfiguration.wlocMitmEnabledKey] = "1"
+            providerConfig[TunnelConfiguration.wlocTargetKey] = TunnelConfiguration.encodeWlocTarget(wlocTarget)
+        }
+        proto.providerConfiguration = providerConfig
 
         target.protocolConfiguration = proto
         target.localizedDescription = TunnelConfiguration.displayName
@@ -286,6 +500,18 @@ final class LocalTunnelController {
         case .connected: return .connected
         case .disconnecting: return .disconnecting
         @unknown default: return .disconnected
+        }
+    }
+
+    private nonisolated static func statusLabel(_ status: Status) -> String {
+        switch status {
+        case .unavailable: return "unavailable"
+        case .notConfigured: return "notConfigured"
+        case .disconnected: return "disconnected"
+        case .connecting: return "connecting"
+        case .connected: return "connected"
+        case .disconnecting: return "disconnecting"
+        case .failed(let message): return "failed(\(message))"
         }
     }
 

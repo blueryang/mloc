@@ -38,6 +38,8 @@ final class LocationActivityController {
 
     private var activity: Activity<LocationActivityAttributes>?
     private var startedAt = Date.now
+    /// 每次开始新的引导/普通卡片都会加一，避免旧的「3 秒后收卡」任务误收新活动。
+    private var lifecycleToken = 0
 
     private init() {}
 
@@ -48,6 +50,7 @@ final class LocationActivityController {
     /// 开始或更新。已有活动走更新，避免重复堆叠。
     /// 外观开关关掉时直接不起（会话本身不受影响），已在的话收掉。
     func start(_ input: LiveActivityInput) {
+        lifecycleToken &+= 1
         let settings = CardStyleSettings.load()
         guard settings.liveActivityEnabled else {
             stop()
@@ -89,10 +92,71 @@ final class LocationActivityController {
     }
 
     func stop() {
+        lifecycleToken &+= 1
         activity = nil
         // relaunch 后 self.activity 是 nil，只收它收不掉上一进程留下的残卡，
         // 所以一律收掉所有本类型活动（含别处起的）。
         Self.end(Activity<LocationActivityAttributes>.activities)
+    }
+
+    // MARK: - 定位服务刷新引导（灵动岛 / 锁屏实时活动）
+
+    /// 把当前实时活动切成「定位服务刷新」引导；没有实时活动时临时起一张。
+    func showRefreshGuide(step: Int, headline: String, subtitle: String, countdown: Int? = nil) {
+        guard systemAllows else { return }
+        // 每次引导状态变化都要让旧的「3 秒后收卡」任务失效：
+        // 例如失败结果还在展示时，用户点了重试并进入 10 秒倒计时，旧任务不能把卡收掉。
+        lifecycleToken &+= 1
+        let state = Self.makeGuideState(
+            step: step,
+            headline: headline,
+            subtitle: subtitle,
+            countdown: countdown
+        )
+        guard activity == nil else {
+            update(state)
+            return
+        }
+        let stale = Activity<LocationActivityAttributes>.activities
+        startedAt = .now
+        do {
+            activity = try Activity.request(
+                attributes: LocationActivityAttributes(startedAt: startedAt),
+                content: ActivityContent(state: state, staleDate: nil),
+                pushType: nil
+            )
+        } catch {
+            activity = nil
+        }
+        Self.end(stale)
+    }
+
+    /// 引导结束：先展示结果 3 秒，再恢复普通位置模拟卡片（或结束活动）。
+    func finishRefreshGuide(
+        succeeded: Bool,
+        message: String,
+        headline: String? = nil,
+        restore: LiveActivityInput? = nil
+    ) {
+        let title = headline ?? (succeeded ? "WLOC 定位已生效" : "WLOC 定位尚未生效")
+        let state = Self.makeGuideState(
+            step: succeeded ? 4 : 5,
+            headline: title,
+            subtitle: message,
+            countdown: nil
+        )
+        update(state)
+        let token = lifecycleToken
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            guard let self, self.activity != nil, self.lifecycleToken == token else { return }
+            let settings = CardStyleSettings.load()
+            if let restore, settings.liveActivityEnabled {
+                self.update(Self.makeState(restore, settings: settings))
+            } else {
+                self.stop()
+            }
+        }
     }
 
     /// 结束给定的一组实时活动，立即消失、不留在通知中心。
@@ -153,6 +217,73 @@ final class LocationActivityController {
             compactIconIsEmoji: settings.islandIcon == .emoji,
             compactText: compactText,
             compactTimer: settings.islandText == .elapsed
+        )
+    }
+
+    private static func makeGuideState(
+        step: Int,
+        headline: String,
+        subtitle: String,
+        countdown: Int?
+    ) -> LocationActivityAttributes.ContentState {
+        let icon: String
+        let tint: String
+        let compactIcon: String
+        var compactText = ""
+        var hasProgress = false
+        var progress = 0.0
+        switch step {
+        case 1:
+            icon = "power"
+            tint = "systemIndigo"
+            compactIcon = "power"
+            compactText = "刷新"
+        case 2:
+            icon = "timer"
+            tint = "systemIndigo"
+            compactIcon = "timer"
+            if let countdown {
+                compactText = "\(countdown)s"
+                hasProgress = true
+                progress = Double(max(0, min(10, 10 - countdown))) / 10
+            } else {
+                compactText = "倒计时"
+            }
+        case 3:
+            icon = "location.fill"
+            tint = "systemIndigo"
+            compactIcon = "location.fill"
+            compactText = "确认中"
+        case 4:
+            icon = "checkmark.seal.fill"
+            tint = "systemGreen"
+            compactIcon = "checkmark"
+            compactText = "已生效"
+        default:
+            icon = "exclamationmark.triangle.fill"
+            tint = "systemRed"
+            compactIcon = "exclamationmark"
+            compactText = "未生效"
+        }
+        return LocationActivityAttributes.ContentState(
+            title: headline,
+            place: subtitle,
+            coordinateText: "",
+            footnote: step == 2 ? "关闭定位服务倒计时，结束后重新打开" : "",
+            modeIcon: icon,
+            hasProgress: hasProgress,
+            progress: progress,
+            paused: false,
+            tintToken: tint,
+            restoreTintToken: tint,
+            compactIcon: compactIcon,
+            compactIconIsEmoji: false,
+            compactText: compactText,
+            compactTimer: false,
+            refreshGuideStep: step,
+            refreshGuideCountdown: countdown,
+            refreshGuideHeadline: headline,
+            refreshGuideSubtitle: subtitle
         )
     }
 

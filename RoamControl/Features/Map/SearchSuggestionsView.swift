@@ -13,7 +13,7 @@ struct SearchSuggestionsView: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "mappin.circle.fill")
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(.wlocAccentDeep)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(suggestion.title)

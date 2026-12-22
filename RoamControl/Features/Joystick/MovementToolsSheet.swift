@@ -11,7 +11,7 @@ struct MovementToolsSheet: View {
 
     let joystick: JoystickController
     let startTarget: LocationTarget?
-    let isPaired: Bool
+    let isAvailable: Bool
     /// 现在能不能开始规划环线：路线在走、摇杆在跑时不行，要先停下。
     let isLoopRunAvailable: Bool
     let onBeginLoopRun: () -> Void
@@ -76,15 +76,17 @@ struct MovementToolsSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.wlocAccent)
+                .foregroundStyle(.wlocOnAccent)
                 .controlSize(.large)
-                .disabled(startTarget == nil || !isPaired)
+                .disabled(startTarget == nil || !isAvailable)
 
                 if startTarget == nil {
                     Text("请先在地图上选择一个起点。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if !isPaired {
-                    Text("需要先配对这台 iPhone。")
+                } else if !isAvailable {
+                    Text("当前系统不支持 WLOC 定位。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -179,7 +181,7 @@ struct MovementToolsSheet: View {
             Text("导入的 GPX 使用 WGS-84 坐标，应用会自动换算为地图所用坐标系，轨迹不会偏移。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("签名安装的用户：需要关闭「开启文件访问」。关闭后，在「文件」App 里打开 GPX 文件，点「分享」选择 wloc 即可导入。")
+            Text("签名安装的用户：需要关闭「开启文件访问」。关闭后，在「文件」App 里打开 GPX 文件，点「分享」选择 MLoc 即可导入。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -189,7 +191,7 @@ struct MovementToolsSheet: View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(.blue)
+                .foregroundStyle(.wlocAccentDeep)
                 .frame(width: 26, height: 24)
                 .accessibilityHidden(true)
 

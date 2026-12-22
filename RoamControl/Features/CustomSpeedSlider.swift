@@ -13,12 +13,12 @@ struct CustomSpeedSlider: View {
             HStack {
                 Label("自定义", systemImage: "slider.horizontal.3")
                     .font(.subheadline)
-                    .foregroundStyle(speed.isCustom ? Color.accentColor : .secondary)
+                    .foregroundStyle(speed.isCustom ? Color.wlocAccent : .secondary)
                 Spacer(minLength: 8)
                 Text(String(format: "%.1f km/h", speed.kilometresPerHour))
                     .font(.caption)
                     .fontWeight(speed.isCustom ? .semibold : .regular)
-                    .foregroundStyle(speed.isCustom ? Color.accentColor : .secondary)
+                    .foregroundStyle(speed.isCustom ? Color.wlocAccent : .secondary)
                     .monospacedDigit()
             }
             Slider(value: kmhBinding, in: mode.customSpeedRange, step: mode.customSpeedStep)

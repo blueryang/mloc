@@ -23,7 +23,8 @@ import os
 /// 但这不代表能与代理类应用共存：iOS 同时只允许一条 VPN 生效，这条隧道起来时
 /// 系统会把正在跑的那条（Surge、ClashMi 等）断开。
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private let log = Logger(subsystem: "com.yu9191.wloc.tunnel", category: "PacketTunnel")
+    private let log = Logger(subsystem: "com.huami.mloc.tunnel", category: "PacketTunnel")
+    private var wlocProxyRunning = false
 
     override func startTunnel(
         options: [String: NSObject]?,
@@ -41,6 +42,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         let ifaceText = address(TunnelConfiguration.ifaceIPKey, fallback: TunnelConfiguration.defaultIfaceIP)
         let peerText = address(TunnelConfiguration.peerIPKey, fallback: TunnelConfiguration.defaultPeerIP)
+        let wlocEnabled = address(TunnelConfiguration.wlocMitmEnabledKey, fallback: "") == "1"
+        let wlocTargetText = options?[TunnelConfiguration.wlocTargetKey] as? String
+            ?? stored?[TunnelConfiguration.wlocTargetKey] as? String
+        let wlocTarget = wlocEnabled
+            ? TunnelConfiguration.decodeWlocTarget(wlocTargetText)
+            : nil
 
         guard
             let iface = CIDREndpoint(ifaceText, defaultPrefix: 24),
@@ -67,6 +74,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // tunnelRemoteAddress 只用于系统界面展示，不参与路由。
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: peer.ip)
         settings.ipv4Settings = ipv4
+        if let wlocTarget {
+            let dns = NEDNSSettings(servers: ["1.1.1.1", "8.8.8.8"])
+            dns.matchDomains = TunnelConfiguration.wlocHosts
+            settings.dnsSettings = dns
+
+            let proxy = NEProxySettings()
+            proxy.httpsEnabled = true
+            proxy.httpsServer = NEProxyServer(
+                address: "127.0.0.1",
+                port: Int(TunnelConfiguration.wlocProxyPort)
+            )
+            proxy.matchDomains = TunnelConfiguration.wlocHosts
+            settings.proxySettings = proxy
+            log.info(
+                "启用 WLOC MITM 代理 \(TunnelConfiguration.wlocHosts.joined(separator: ","), privacy: .public) -> 127.0.0.1:\(TunnelConfiguration.wlocProxyPort, privacy: .public) target=\(wlocTarget.latitude, privacy: .public),\(wlocTarget.longitude, privacy: .public)"
+            )
+        }
 
         log.info("启动隧道 iface=\(iface.formatted, privacy: .public) peer=\(peer.formatted, privacy: .public)")
 
@@ -77,9 +101,78 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(error)
                 return
             }
+            if let wlocTarget {
+                let logPath = wlocLogPath
+                let result = logPath.withCString { path in
+                    wloc_mitm_start(Int32(TunnelConfiguration.wlocProxyPort), path)
+                }
+                guard result == 0 else {
+                    self.log.error("WLOC MITM 代理启动失败 result=\(result, privacy: .public)")
+                    completionHandler(TunnelError.wlocProxyStartFailed)
+                    return
+                }
+                self.wlocProxyRunning = true
+                wloc_mitm_set_target(
+                    1,
+                    wlocTarget.latitude,
+                    wlocTarget.longitude,
+                    wlocTarget.horizontalAccuracy,
+                    wlocTarget.verticalAccuracy,
+                    wlocTarget.altitude
+                )
+                self.log.info("WLOC MITM 代理已启动 127.0.0.1:\(TunnelConfiguration.wlocProxyPort, privacy: .public)")
+            }
             self.reflectPackets()
             completionHandler(nil)
         }
+    }
+
+    override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
+        if let command = String(data: messageData, encoding: .utf8) {
+            if command == "__wloc_log__" {
+                completionHandler?(wlocLogTail())
+                return
+            }
+            if command == "__wloc_log_clear__" {
+                try? FileManager.default.removeItem(atPath: wlocLogPath)
+                completionHandler?(Data("ok".utf8))
+                return
+            }
+        }
+        guard let target = try? JSONDecoder().decode(WlocMitmTarget.self, from: messageData) else {
+            let preview = String(data: messageData, encoding: .utf8)
+                ?? "<binary \(messageData.count) bytes>"
+            completionHandler?(Data("扩展未识别的消息：\(preview)".utf8))
+            return
+        }
+        wloc_mitm_set_target(
+            1,
+            target.latitude,
+            target.longitude,
+            target.horizontalAccuracy,
+            target.verticalAccuracy,
+            target.altitude
+        )
+        log.info("WLOC MITM 更新目标 \(target.latitude, privacy: .public),\(target.longitude, privacy: .public)")
+        completionHandler?(Data("ok".utf8))
+    }
+
+    private var wlocLogPath: String {
+        (NSTemporaryDirectory() as NSString).appendingPathComponent("wloc-mitm.log")
+    }
+
+    private func wlocLogTail(maxBytes: Int = 64 * 1024) -> Data {
+        guard let data = FileManager.default.contents(atPath: wlocLogPath) else {
+            return Data("暂无 WLOC 日志。请先开始模拟位置，然后打开地图触发定位。".utf8)
+        }
+        if data.count <= maxBytes { return data }
+        // 从尾部截断时避免切在 UTF-8 多字节字符中间，丢掉不完整的首行。
+        let start = data.index(data.endIndex, offsetBy: -maxBytes)
+        var slice = data[start...]
+        if let newline = slice.firstIndex(of: 0x0A) {
+            slice = slice[slice.index(after: newline)...]
+        }
+        return Data(slice)
     }
 
     /// 持续读包，把 IPv4 头里的源地址与目标地址互换后写回。
@@ -118,6 +211,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         completionHandler: @escaping () -> Void
     ) {
         log.info("隧道停止，原因 \(reason.rawValue, privacy: .public)")
+        if wlocProxyRunning {
+            wloc_mitm_stop()
+            wlocProxyRunning = false
+        }
         completionHandler()
     }
 }
@@ -125,6 +222,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 private enum TunnelError: LocalizedError {
     case invalidAddress
     case identicalEndpoints
+    case wlocProxyStartFailed
 
     var errorDescription: String? {
         switch self {
@@ -132,6 +230,8 @@ private enum TunnelError: LocalizedError {
             return "隧道地址格式不正确，请填写形如 10.7.0.1/32 的地址。"
         case .identicalEndpoints:
             return "本机地址与对端地址不能相同。"
+        case .wlocProxyStartFailed:
+            return "WLOC MITM 代理启动失败。"
         }
     }
 }

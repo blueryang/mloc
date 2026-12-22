@@ -41,7 +41,7 @@ struct RouteChoiceBubble: View {
                     .fill(fill)
                     .frame(width: Self.tailSize.width, height: Self.tailSize.height)
             }
-            .foregroundStyle(isSelected ? Color.white : Color.blue)
+            .foregroundStyle(isSelected ? Color.wlocOnAccent : Color.wlocAccentDeep)
             .compositingGroup()
             .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
         }
@@ -51,7 +51,7 @@ struct RouteChoiceBubble: View {
     }
 
     private var fill: Color {
-        isSelected ? .blue : Color(uiColor: .systemBackground)
+        isSelected ? .wlocAccent : Color(uiColor: .systemBackground)
     }
 
     // MARK: - 点按判定

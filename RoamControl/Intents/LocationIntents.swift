@@ -2,15 +2,15 @@ import AppIntents
 import Foundation
 
 enum LocationIntentError: Error, CustomLocalizedStringResourceConvertible {
-    case notPaired
+    case unavailable
     case needsForeground(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .notPaired:
-            return "当前无法开始模拟，请打开 wloc 检查连接状态。"
+        case .unavailable:
+            return "当前无法开始模拟：WLOC MITM 不可用，请打开 MLoc 检查系统版本。"
         case .needsForeground(let reason):
-            return "\(reason)请打开 wloc 查看详情。"
+            return "\(reason)请打开 MLoc 查看详情。"
         }
     }
 }
@@ -32,20 +32,12 @@ private func waitForSessionOutcome(
     return model.deviceSession.phase
 }
 
-/// 冷启动时配对状态尚未加载，需要主动触发一次，否则会一直停在检查中。
-@MainActor
-private func ensurePairingStatusLoaded(_ model: AppModel) async {
-    if case .checking = model.pairingStatus {
-        await model.restorePairingStatus()
-    }
-}
-
 /// 把设备上报的位置切换到指定的收藏地点。
 struct StartLocationSimulationIntent: AppIntent {
     static var title: LocalizedStringResource = "开始位置模拟"
 
     static var description = IntentDescription(
-        "把这台 iPhone 的位置切换到指定的收藏地点，无需配对或 VPN。"
+        "把这台 iPhone 的位置通过本机 WLOC MITM 代理切换到指定的收藏地点。"
     )
 
     /// 必须打开应用执行：建立会话需要应用在前台运行。
@@ -61,9 +53,8 @@ struct StartLocationSimulationIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let model = AppModel.shared
-        await ensurePairingStatusLoaded(model)
 
-        guard model.canStartLocationSession else { throw LocationIntentError.notPaired }
+        guard model.canStartLocationSession else { throw LocationIntentError.unavailable }
 
         let target = location.target
         await model.startLocationSessionFromExternalEntry(at: target)
@@ -104,10 +95,8 @@ struct RestoreRealLocationIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let model = AppModel.shared
-        await ensurePairingStatusLoaded(model)
 
-        // 会话已中断时，清除模拟位置要重连隧道，而重连依赖本地网络发现，
-        // 后台做不到，只能提示回到应用里操作。
+        // 会话已中断时，清除模拟位置需要重新建立 WLOC 会话，后台做不到。
         if model.interruptedSession != nil {
             throw LocationIntentError.needsForeground("上次会话已中断，需要重连才能清除模拟位置。")
         }
@@ -146,7 +135,7 @@ struct LocationSimulationStateIntent: AppIntent {
     static var title: LocalizedStringResource = "是否正在模拟位置"
 
     static var description = IntentDescription(
-        "返回 wloc 当前是否正在模拟位置，用于在快捷指令里判断接下来该设置位置还是该恢复。"
+        "返回 MLoc 当前是否正在模拟位置，用于在快捷指令里判断接下来该设置位置还是该恢复。"
     )
 
     /// 只读应用内的状态，不碰网络，可以后台完成。
@@ -192,9 +181,8 @@ struct StartRunningLoopIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let model = AppModel.shared
-        await ensurePairingStatusLoaded(model)
 
-        guard model.canStartLocationSession else { throw LocationIntentError.notPaired }
+        guard model.canStartLocationSession else { throw LocationIntentError.unavailable }
 
         let km = max(1, min(50, kilometres))
         model.requestLoopRun(from: location?.target, kilometres: km)

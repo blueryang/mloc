@@ -58,7 +58,7 @@ struct JoystickPad: View {
     private var powerRing: some View {
         Circle()
             .strokeBorder(
-                pushing ? Color.accentColor : Color.white.opacity(0.16),
+                pushing ? Color.wlocAccent : Color.white.opacity(0.16),
                 lineWidth: 1 + magnitude * 2.5
             )
             .padding(1.5)
@@ -71,7 +71,7 @@ struct JoystickPad: View {
             let radians = Double(index) * 45 * .pi / 180
             let on = index == vector.compassIndex
             Circle()
-                .fill(on ? Color.accentColor : Color.white.opacity(0.28))
+                .fill(on ? Color.wlocAccent : Color.white.opacity(0.28))
                 .frame(width: on ? 7 : 4, height: on ? 7 : 4)
                 .offset(x: sin(radians) * tickRadius, y: -cos(radians) * tickRadius)
         }

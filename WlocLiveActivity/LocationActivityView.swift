@@ -13,16 +13,28 @@ struct LocationLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LocationActivityAttributes.self) { context in
             // 锁屏：整张方案 E 卡片。颜色用语义色，跟随系统深浅。
-            SimulationCard(state: context.state, startedAt: context.attributes.startedAt)
-                .padding(16)
-                .activitySystemActionForegroundColor(.primary)
+            Group {
+                if context.state.refreshGuideStep != nil {
+                    RefreshGuideCard(state: context.state)
+                } else {
+                    SimulationCard(state: context.state, startedAt: context.attributes.startedAt)
+                }
+            }
+            .padding(16)
+            .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
             // 展开态整块放 .bottom：leading/trailing 贴着摄像头、center 在摄像头下方，
             // 放那里会上下错开排不成一行。整块塞 bottom，版式和锁屏一模一样。
             DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
-                    SimulationCard(state: context.state, startedAt: context.attributes.startedAt)
-                        .padding(.bottom, 8) // 躲开展开态底部圆角对最后一行的裁切
+                    Group {
+                        if context.state.refreshGuideStep != nil {
+                            RefreshGuideCard(state: context.state)
+                        } else {
+                            SimulationCard(state: context.state, startedAt: context.attributes.startedAt)
+                        }
+                    }
+                    .padding(.bottom, 8) // 躲开展开态底部圆角对最后一行的裁切
                 }
             } compactLeading: {
                 CompactIcon(state: context.state)
@@ -33,6 +45,84 @@ struct LocationLiveActivity: Widget {
             }
             .keylineTint(tintColor(context.state.tintToken))
         }
+    }
+}
+
+// MARK: - 定位服务刷新引导卡片（灵动岛展开态 / 锁屏）
+
+private struct RefreshGuideCard: View {
+    let state: LocationActivityAttributes.ContentState
+
+    private var step: Int { state.refreshGuideStep ?? 1 }
+    private var tint: Color { tintColor(state.tintToken) }
+    private var headline: String {
+        state.refreshGuideHeadline ?? state.title
+    }
+    private var subtitle: String {
+        state.refreshGuideSubtitle ?? state.place
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                RoundIcon(
+                    systemName: state.modeIcon.isEmpty ? "power" : state.modeIcon,
+                    fill: tint
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("MLoc · 定位服务刷新")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(headline)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let countdown = state.refreshGuideCountdown, countdown > 0 {
+                    Text("\(countdown)")
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(tint)
+                }
+            }
+
+            if step >= 1, step <= 3 {
+                HStack(spacing: 6) {
+                    ForEach(1...3, id: \.self) { index in
+                        Capsule()
+                            .fill(index <= step ? tint : Color.secondary.opacity(0.22))
+                            .frame(height: 4)
+                    }
+                }
+            }
+
+            if state.hasProgress {
+                ProgressView(value: state.progress, total: 1)
+                    .tint(tint)
+            }
+
+            if step == 1 || step == 5 {
+                Link(destination: URL(string: "prefs:root=Privacy&path=LOCATION")!) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "gearshape.fill")
+                        Text(step == 1 ? "去设置刷新定位" : "重试刷新")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 10)
+                    .background(tint.opacity(0.18), in: Capsule())
+                    .foregroundStyle(tint)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

@@ -57,7 +57,7 @@ struct LocalTunnelView: View {
         } header: {
             Text("隧道")
         } footer: {
-            Text("把本机流量在设备内部闭合，不需要另外安装 LocalDevVPN。iOS 同时只允许一条 VPN 生效，启用后会顶掉正在运行的代理应用，关闭后需手动重开。")
+            Text("WLOC 代理运行在 WlocTunnel 扩展内，必须启用本机隧道才能工作。iOS 同时只允许一条 VPN 生效，启用后会顶掉正在运行的代理应用，关闭后需手动重开。")
         }
     }
 
@@ -102,7 +102,7 @@ struct LocalTunnelView: View {
         } header: {
             Text("地址")
         } footer: {
-            Text("默认值与 LocalDevVPN 一致，通常无需改动。改动在下次启用时生效。")
+            Text("本机地址与对端地址通常无需改动，改动在下次启用时生效。")
         }
     }
 

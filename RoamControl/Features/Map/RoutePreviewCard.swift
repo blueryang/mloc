@@ -8,7 +8,7 @@ struct RoutePreviewCard: View {
     /// 副标题里的起点名称，例如「当前位置」或手动设的地点名。
     let originName: String
     let simulation: PathSimulationController
-    let isPaired: Bool
+    let isAvailable: Bool
     /// 本次规划得到的全部方案。少于两条时不显示方案选择，卡片与过去一致；
     /// 手绘与 GPX 不经过路线规划器，这里始终为空。
     let routeAlternatives: [RouteAlternative]
@@ -83,7 +83,7 @@ struct RoutePreviewCard: View {
 
             if showsProgress {
                 ProgressView(value: simulation.progress)
-                    .tint(simulation.phase == .arrived ? .green : .blue)
+                    .tint(simulation.phase == .arrived ? .green : .wlocAccentDeep)
             }
 
             routeMetrics
@@ -193,7 +193,7 @@ struct RoutePreviewCard: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(alternative.durationText(at: simulation.speed))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isSelected ? Color.blue : Color.primary)
+                    .foregroundStyle(isSelected ? Color.wlocAccentDeep : Color.primary)
 
                 Text(detail)
                     .font(.caption2.weight(.medium))
@@ -206,7 +206,7 @@ struct RoutePreviewCard: View {
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(isSelected ? Color.blue : Color.clear, lineWidth: 1.5)
+                    .strokeBorder(isSelected ? Color.wlocAccent : Color.clear, lineWidth: 1.5)
             }
             .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
@@ -257,8 +257,10 @@ struct RoutePreviewCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(.wlocAccent)
+            .foregroundStyle(.wlocOnAccent)
             .controlSize(.large)
-            .disabled(!isPaired)
+            .disabled(!isAvailable)
 
         case .preparing:
             HStack(spacing: 10) {
@@ -289,6 +291,8 @@ struct RoutePreviewCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(.wlocAccent)
+            .foregroundStyle(.wlocOnAccent)
             .controlSize(.large)
 
             Group {
@@ -319,8 +323,10 @@ struct RoutePreviewCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(.wlocAccent)
+            .foregroundStyle(.wlocOnAccent)
             .controlSize(.large)
-            .disabled(!isPaired)
+            .disabled(!isAvailable)
         }
     }
 
@@ -333,6 +339,8 @@ struct RoutePreviewCard: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.wlocAccent)
+                .foregroundStyle(.wlocOnAccent)
                 .controlSize(.large)
     }
 
@@ -385,9 +393,9 @@ struct RoutePreviewCard: View {
     private var footer: some View {
         switch simulation.phase {
         case .idle:
-            Text(isPaired
+            Text(isAvailable
                  ? "你的位置将以所选速度沿此路线移动。"
-                 : "在开始\(mode.title)会话前，请先配对这台 iPhone。")
+                 : "当前系统不支持 WLOC 定位（需要修复 CVE-2026-114015 之前的版本）。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -401,7 +409,7 @@ struct RoutePreviewCard: View {
                 .fixedSize(horizontal: false, vertical: true)
 
         case .moving:
-            Text("请保持 wloc 运行。\(mode.title)过程中你可以使用其他应用。")
+            Text("请保持 MLoc 运行。\(mode.title)过程中你可以使用其他应用。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -524,7 +532,7 @@ struct RoutePreviewCard: View {
         switch simulation.phase {
         case .arrived: .green
         case .failed: .red
-        case .idle, .preparing, .moving, .paused, .stopping: .blue
+        case .idle, .preparing, .moving, .paused, .stopping: .wlocAccentDeep
         }
     }
 

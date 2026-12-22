@@ -8,9 +8,9 @@ struct LocationSelectionCard: View {
     let location: LocationTarget?
     let lastLocation: LocationTarget?
     let isFavourite: Bool
-    let isPaired: Bool
+    let isAvailable: Bool
+    let unavailableReason: String
     let sessionPhase: DeviceSessionPhase
-    let localDevVPNInstallURL: URL
     let isPreviewingWalkingRoute: Bool
     /// 预览的第一步：在等「我的位置」定位。
     let isLocatingRouteOrigin: Bool
@@ -21,6 +21,14 @@ struct LocationSelectionCard: View {
     let routeOriginDistance: CLLocationDistance?
     /// 当前的移动方式与速度，例如「步行 5.0 km/h」。写在预览按钮上，省得为看一眼还要点进去。
     let movementSummary: String
+    /// WLOC 会话的生效状态；非 WLOC 会话传 nil。
+    let wlocConfirmed: Bool?
+    /// 等待系统采用超时，正在后台自动刷新定位。
+    let wlocNeedsLocationRefresh: Bool
+    /// 停止模拟后的真实定位恢复状态。
+    let wlocRestoringRealLocation: Bool
+    let wlocNeedsRestoreRefresh: Bool
+    let wlocRealLocationRestoredNotice: Bool
     let onToggleFavourite: () -> Void
     /// 已收藏的点可以改备注。
     let onEditRemark: () -> Void
@@ -32,6 +40,7 @@ struct LocationSelectionCard: View {
     let onClearRouteOrigin: () -> Void
     let onStart: () -> Void
     let onStop: () -> Void
+    let onLaunchLocationRefresh: () -> Void
 
     @State private var didCopyCoordinates = false
     /// 刚复制过的坐标行（按标题区分），短暂显示对勾。
@@ -75,7 +84,7 @@ struct LocationSelectionCard: View {
                                         .controlSize(.small)
                                 } else {
                                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(.wlocAccentDeep)
                                 }
                                 Text(previewButtonTitle)
                                     .font(.subheadline)
@@ -103,22 +112,22 @@ struct LocationSelectionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if showsStatusRow {
+                if wlocNeedsRestoreRefresh || wlocRestoringRealLocation || wlocRealLocationRestoredNotice {
+                    wlocRestoreStatusView
+                } else if showsStatusRow, case .active = sessionPhase, let wlocConfirmed {
+                    wlocStatusBanner(confirmed: wlocConfirmed)
+                } else if showsStatusRow {
                     statusRow
                 }
 
-                if shouldOfferLocalDevVPN {
-                    Link(destination: localDevVPNInstallURL) {
-                        Label("获取 LocalDevVPN", systemImage: "arrow.up.right.square")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                }
             } else {
+                if wlocNeedsRestoreRefresh || wlocRestoringRealLocation || wlocRealLocationRestoredNotice {
+                    wlocRestoreStatusView
+                } else {
                 HStack(spacing: 14) {
                     Image(systemName: "hand.tap")
                         .font(.title2)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.wlocAccentDeep)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(routeOrigin == nil ? "选择位置" : "选择终点")
@@ -140,6 +149,7 @@ struct LocationSelectionCard: View {
                 if let lastLocation {
                     resumeLastControls(lastLocation)
                 }
+                }
             }
         }
     }
@@ -157,13 +167,14 @@ struct LocationSelectionCard: View {
                 HStack(spacing: 8) {
                     if isWorking {
                         ProgressView()
-                            .tint(.white)
+                            .tint(isShowingActiveTarget ? .white : .wlocOnAccent)
                     } else {
                         Image(systemName: primarySymbol)
                     }
                     Text(primaryTitle)
                 }
                 .frame(maxWidth: .infinity)
+                .foregroundStyle(isShowingActiveTarget ? Color.white : Color.wlocOnAccent)
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
@@ -200,6 +211,172 @@ struct LocationSelectionCard: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// WLOC 会话的状态横幅：刷新中 / 已生效 / 等待。
+    @ViewBuilder
+    private func wlocStatusBanner(confirmed: Bool) -> some View {
+        if wlocNeedsLocationRefresh {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(.indigo)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("正在刷新定位")
+                        .font(.subheadline.weight(.semibold))
+                    Text("后台自动处理，稍候即可生效。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button("手动刷新", action: onLaunchLocationRefresh)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.indigo)
+            }
+            .padding(12)
+            .background(Color.indigo.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.indigo.opacity(0.24), lineWidth: 0.75)
+            )
+        } else if confirmed {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("模拟位置已生效")
+                        .font(.subheadline.weight(.semibold))
+                    Text("停止即可恢复真实位置\(stopAlsoClosesTunnelSuffix)。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.green.opacity(0.28), lineWidth: 0.75)
+            )
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(.indigo)
+                        .scaleEffect(1.15)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("正在等待系统采用模拟位置")
+                            .font(.subheadline.weight(.semibold))
+                        Text("通常 1–3 秒；没生效会自动在后台刷新")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                Button(action: onLaunchLocationRefresh) {
+                    Label("立即刷新", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(Color.indigo.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(.indigo)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            .background(Color.indigo.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.indigo.opacity(0.28), lineWidth: 0.75)
+            )
+        }
+    }
+
+    /// 停止模拟后的真实定位恢复横幅，样式与模拟中的 WLOC 状态横幅保持一致，放在底部面板内。
+    @ViewBuilder
+    private var wlocRestoreStatusView: some View {
+        if wlocNeedsRestoreRefresh {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(.indigo)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("正在恢复真实定位")
+                        .font(.subheadline.weight(.semibold))
+                    Text("后台自动处理，稍候即可恢复。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button("手动刷新", action: onLaunchLocationRefresh)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.indigo)
+            }
+            .padding(12)
+            .background(Color.indigo.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.indigo.opacity(0.24), lineWidth: 0.75)
+            )
+        } else if wlocRestoringRealLocation {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(.indigo)
+                        .scaleEffect(1.15)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("正在等待真实定位恢复")
+                            .font(.subheadline.weight(.semibold))
+                        Text("通常几秒内恢复；没恢复会自动在后台刷新")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                Button(action: onLaunchLocationRefresh) {
+                    Label("立即刷新", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(Color.indigo.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(.indigo)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            .background(Color.indigo.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.indigo.opacity(0.28), lineWidth: 0.75)
+            )
+        } else {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("真实定位已恢复")
+                        .font(.subheadline.weight(.semibold))
+                    Text("已切回本机真实定位，可返回任意 App 使用。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.green.opacity(0.28), lineWidth: 0.75)
+            )
+        }
     }
 
     @ViewBuilder
@@ -247,7 +424,7 @@ struct LocationSelectionCard: View {
                 } label: {
                     Image(systemName: didCopyCoordinates ? "checkmark" : "doc.on.doc")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(didCopyCoordinates ? .green : .blue)
+                        .foregroundStyle(didCopyCoordinates ? .green : .wlocAccentDeep)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -279,7 +456,7 @@ struct LocationSelectionCard: View {
             Button(action: onEditRemark) {
                 Image(systemName: "pencil")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.wlocAccentDeep)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -355,7 +532,7 @@ struct LocationSelectionCard: View {
             } label: {
                 Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(didCopy ? .green : .blue)
+                    .foregroundStyle(didCopy ? .green : .wlocAccentDeep)
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
@@ -371,8 +548,10 @@ struct LocationSelectionCard: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
+        .tint(.wlocAccent)
+        .foregroundStyle(.wlocOnAccent)
         .controlSize(.large)
-        .disabled(!isPaired || isWorking)
+        .disabled(!isAvailable || isWorking)
 
         let dismissButton = Button(action: onDismissLast) {
             if dynamicTypeSize.isAccessibilitySize {
@@ -533,19 +712,12 @@ struct LocationSelectionCard: View {
         return false
     }
 
-    /// 只有标准版才需要引导去装 LocalDevVPN——隧道版自带隧道，这个入口不出现。
-    private var shouldOfferLocalDevVPN: Bool {
-        guard TunnelProvider.current == .localDevVPN else { return false }
-        guard case .failed(let message) = sessionPhase else { return false }
-        return message.localizedCaseInsensitiveContains("安装 LocalDevVPN")
-    }
-
     private var primaryTitle: String {
         switch sessionPhase {
         case .openingTunnel:
-            TunnelProvider.current.preparingTitle
+            "正在启用本机隧道…"
         case .discovering:
-            "正在查找这台 iPhone…"
+            "正在准备 WLOC 代理…"
         case .connecting:
             "正在启动位置模拟…"
         case .active:
@@ -568,15 +740,14 @@ struct LocationSelectionCard: View {
         }
     }
 
-    /// 停止用红，模拟中更新用蓝，其余（开始、重试、处理中）用靛蓝。
+    /// 停止用红，其余（开始、更新、重试）用淡黄主题色。
     private var primaryTint: Color {
         if isShowingActiveTarget { return .red }
-        if isActive { return .blue }
-        return .indigo
+        return .wlocAccent
     }
 
     private var isPrimaryDisabled: Bool {
-        isWorking || (!isPaired && !isActive)
+        isWorking || (!isAvailable && !isActive)
     }
 
     private var canClearSelection: Bool {
@@ -599,13 +770,10 @@ struct LocationSelectionCard: View {
 
     /// 停止时是否顺带关闭 VPN，只在确实会关的时候才这么写。
     ///
-    /// 标准版的隧道由 LocalDevVPN 提供，wloc 不会去关它；隧道版里用户自己在设置页
-    /// 开的那条也不关（多半是留给别的 sideload 工具共用）。只有 wloc 为这次会话
-    /// 拉起来的隧道才会随会话一起收掉。
+    /// 用户自己在设置页开的那条隧道不关（多半是留给别的 sideload 工具共用）。
+    /// 只有 wloc 为这次会话拉起来的隧道才会随会话一起收掉。
     private var stopAlsoClosesTunnelSuffix: String {
-        guard TunnelProvider.current == .builtIn,
-              LocalTunnelController.shared.willStopWithSession
-        else { return "" }
+        guard LocalTunnelController.shared.willStopWithSession else { return "" }
         return "，同时自动关闭 VPN 连接"
     }
 
@@ -618,16 +786,21 @@ struct LocationSelectionCard: View {
     private var statusMessage: String {
         switch sessionPhase {
         case .idle:
-            return isPaired
+            return isAvailable
                 ? "开始后，停止即可恢复真实位置。"
-                : "在开始位置控制前，请先配对这台 iPhone。"
+                : unavailableReason
         case .openingTunnel:
-            return TunnelProvider.current.preparingDetail
+            return "隧道就绪后会自动继续。"
         case .discovering:
-            return "正在通过专用本地隧道查找已配对的 iPhone。"
+            return "正在准备 WLOC 代理。"
         case .connecting:
             return "正在打开安全位置会话。"
         case .active:
+            if let wlocConfirmed {
+                return wlocConfirmed
+                    ? "模拟位置已生效。停止即可恢复真实位置\(stopAlsoClosesTunnelSuffix)。"
+                    : "正在等待系统采用模拟位置…"
+            }
             return "正在使用此位置。停止即可恢复真实位置\(stopAlsoClosesTunnelSuffix)。"
         case .stopping:
             return "正在恢复这台 iPhone 的真实位置。"
@@ -638,19 +811,25 @@ struct LocationSelectionCard: View {
 
     private var statusSymbol: String {
         switch sessionPhase {
-        case .active: "checkmark.circle.fill"
-        case .failed: "exclamationmark.triangle.fill"
-        case .openingTunnel, .discovering, .connecting, .stopping: "hourglass"
-        case .idle: "location.slash"
+        case .active:
+            if wlocNeedsLocationRefresh { return "exclamationmark.triangle.fill" }
+            if let wlocConfirmed { return wlocConfirmed ? "checkmark.circle.fill" : "hourglass" }
+            return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
+        case .openingTunnel, .discovering, .connecting, .stopping: return "hourglass"
+        case .idle: return "location.slash"
         }
     }
 
     private var statusTint: Color {
         switch sessionPhase {
-        case .active: .green
-        case .failed: .red
-        case .openingTunnel, .discovering, .connecting, .stopping: .orange
-        case .idle: .secondary
+        case .active:
+            if wlocNeedsLocationRefresh { return .orange }
+            if let wlocConfirmed { return wlocConfirmed ? .green : .orange }
+            return .green
+        case .failed: return .red
+        case .openingTunnel, .discovering, .connecting, .stopping: return .orange
+        case .idle: return .secondary
         }
     }
 

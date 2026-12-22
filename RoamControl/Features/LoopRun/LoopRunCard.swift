@@ -8,7 +8,7 @@ struct LoopRunCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let planner: LoopRunPlanner
-    let isPaired: Bool
+    let isAvailable: Bool
     let isFavourite: Bool
     let onStart: () -> Void
     let onToggleFavourite: () -> Void
@@ -46,7 +46,7 @@ struct LoopRunCard: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "figure.run")
                 .font(.title2.weight(.semibold))
-                .foregroundStyle(.blue)
+                .foregroundStyle(.wlocAccentDeep)
                 .frame(width: 32)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -133,13 +133,13 @@ struct LoopRunCard: View {
         } label: {
             Text(preset.title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isSelected ? Color.blue : Color.primary)
+                .foregroundStyle(isSelected ? Color.wlocAccentDeep : Color.primary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(.thinMaterial, in: Capsule())
                 .overlay {
                     Capsule()
-                        .strokeBorder(isSelected ? Color.blue : Color.clear, lineWidth: 1.5)
+                        .strokeBorder(isSelected ? Color.wlocAccent : Color.clear, lineWidth: 1.5)
                 }
         }
         .buttonStyle(.plain)
@@ -235,8 +235,8 @@ struct LoopRunCard: View {
             hintText(message, colour: .red)
         } else if let note = candidateNote {
             hintText(note, colour: .secondary)
-        } else if !isPaired {
-            hintText("开始前，请先配对这台 iPhone。", colour: .secondary)
+        } else if !isAvailable {
+            hintText("当前系统不支持 WLOC 定位。", colour: .secondary)
         } else {
             hintText("你的位置会沿这条环线、以所选配速移动。", colour: .secondary)
         }
@@ -304,8 +304,10 @@ struct LoopRunCard: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
+        .tint(.wlocAccent)
+        .foregroundStyle(.wlocOnAccent)
         .controlSize(.large)
-        .disabled(!planner.canStart || !isPaired)
+        .disabled(!planner.canStart || !isAvailable)
     }
 
     // MARK: - 绑定

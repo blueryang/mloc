@@ -14,28 +14,21 @@ final class AppModel {
     private static let anonymousUsageStatisticsKey = "sharesAnonymousUsageStatistics"
     private static let locationJitterRadiusKey = "locationJitterRadius"
     private static let keepsAliveInBackgroundKey = "keepsAliveInBackground"
-    private static let navigationSubscriptionKey = "navigationSubscriptionEnabled"
     private static let lastSeenReleaseKey = "lastSeenReleaseIdentifier"
 
     private let preferences: UserDefaults
 
     private(set) var hasCompletedOnboarding: Bool
-    private(set) var shouldPresentDeviceSetup = false
     private(set) var connectionState: ConnectionState = .notConfigured
-    private(set) var pairingStatus: PairingStatus = .checking
     private(set) var selectedTarget: LocationTarget?
     private(set) var favouriteLocations: [LocationTarget]
     private(set) var locationHistory: [LocationTarget]
     private(set) var dismissedResumeLocationID: String?
     private(set) var appearance: AppAppearance
     private(set) var mapDisplayStyle: MapDisplayStyle
-    /// 标准版的隧道由谁提供。隧道版自带隧道，这一项对它没有意义。
-    private(set) var externalTunnelSource: ExternalTunnelSource
     private(set) var sharesAnonymousUsageStatistics: Bool
     private(set) var locationJitterRadius: Double
     private(set) var keepsAliveInBackground: Bool
-    /// 不配对方案：认证后是否请求导航级定位（更耗电）。下次开始模拟时生效。
-    private(set) var navigationSubscriptionEnabled: Bool
     private(set) var shouldPresentReleaseNotes = false
     private(set) var interruptedSession: SessionRecoveryRecord?
     private(set) var isRestoringInterruptedSession = false
@@ -50,22 +43,14 @@ final class AppModel {
     private var restorationReachedActiveSession = false
     private var pendingSessionAnalyticsEvent: UsageAnalyticsEvent?
 
-    let pairingService: any PairingService
-    let onDevicePairing: OnDevicePairingCoordinator
     let deviceSession: LocalDeviceSessionCoordinator
     private let usageAnalytics: UsageAnalyticsService
-    let localDevVPNInstallURL = URL(string: "https://apps.apple.com/app/localdevvpn/id6755608044")!
 
     /// 「快捷指令」的执行环境拿不到 SwiftUI 的环境对象，因此需要一个共享实例。
     /// 应用自身也使用同一个实例，保证指令与界面操作作用于同一份状态。
     static let shared = AppModel()
 
-    init(
-        pairingService: any PairingService = SecurePairingService(),
-        preferences: UserDefaults = .standard
-    ) {
-        self.pairingService = pairingService
-        self.onDevicePairing = .shared
+    init(preferences: UserDefaults = .standard) {
         self.deviceSession = LocalDeviceSessionCoordinator()
         self.usageAnalytics = UsageAnalyticsService(preferences: preferences)
         self.preferences = preferences
@@ -80,15 +65,11 @@ final class AppModel {
         self.mapDisplayStyle = MapDisplayStyle(
             rawValue: preferences.string(forKey: Self.mapDisplayStyleKey) ?? ""
         ) ?? .standard
-        self.externalTunnelSource = ExternalTunnelSource(
-            rawValue: preferences.string(forKey: ExternalTunnelSource.storageKey) ?? ""
-        ) ?? .localDevVPN
         self.sharesAnonymousUsageStatistics = Self.initialUsageStatisticsPreference(
             in: preferences
         )
         self.locationJitterRadius = preferences.double(forKey: Self.locationJitterRadiusKey)
         self.keepsAliveInBackground = Self.initialKeepAlivePreference(in: preferences)
-        self.navigationSubscriptionEnabled = preferences.bool(forKey: Self.navigationSubscriptionKey)
         self.interruptedSession = Self.recoveryRecord(in: preferences)
 
         let seenRelease = preferences.string(forKey: Self.lastSeenReleaseKey)
@@ -96,19 +77,7 @@ final class AppModel {
             && seenRelease != ReleaseNotes.current.identifier
 
         deviceSession.jitterRadiusMetres = locationJitterRadius
-        deviceSession.keepsNavigationSubscription = navigationSubscriptionEnabled
         BackgroundKeepAlive.shared.isEnabled = keepsAliveInBackground
-
-        // 从 bundle 加载 MFi 凭证（Codemagic 构建时注入）；失败原因记下来，供诊断报告使用
-        do {
-            let credentials = try MFiCredentialLoader.load()
-            deviceSession.mfiSigner = try RLMFiSigner(
-                certificateData: credentials.certData,
-                privateKeyData: credentials.keyData
-            )
-        } catch {
-            mfiLoadError = error.localizedDescription
-        }
 
         deviceSession.onPhaseChange = { [weak self] phase in
             self?.applyDeviceSessionPhase(phase)
@@ -125,6 +94,7 @@ final class AppModel {
         if interruptedSession == nil {
             Task { @MainActor in LocationActivityController.shared.stop() }
         }
+        connectionState = initialConnectionState
     }
 
     func chooseTarget(_ target: LocationTarget) {
@@ -207,13 +177,6 @@ final class AppModel {
         preferences.set(style.rawValue, forKey: Self.mapDisplayStyleKey)
     }
 
-    /// 写的是 UserDefaults.standard 那份——TunnelProvider 在非 MainActor 的
-    /// 位置直接读同一个键，不经过 AppModel。
-    func setExternalTunnelSource(_ source: ExternalTunnelSource) {
-        externalTunnelSource = source
-        preferences.set(source.rawValue, forKey: ExternalTunnelSource.storageKey)
-    }
-
     func markReleaseNotesAsSeen() {
         shouldPresentReleaseNotes = false
         preferences.set(ReleaseNotes.current.identifier, forKey: Self.lastSeenReleaseKey)
@@ -223,12 +186,6 @@ final class AppModel {
         keepsAliveInBackground = isOn
         preferences.set(isOn, forKey: Self.keepsAliveInBackgroundKey)
         BackgroundKeepAlive.shared.isEnabled = isOn
-    }
-
-    func setNavigationSubscriptionEnabled(_ isOn: Bool) {
-        navigationSubscriptionEnabled = isOn
-        preferences.set(isOn, forKey: Self.navigationSubscriptionKey)
-        deviceSession.keepsNavigationSubscription = isOn
     }
 
     func setLocationJitterRadius(_ radius: Double) {
@@ -257,7 +214,6 @@ final class AppModel {
             forKey: Self.anonymousUsageStatisticsKey
         )
         preferences.set(true, forKey: Self.onboardingKey)
-        shouldPresentDeviceSetup = true
         hasCompletedOnboarding = true
         usageAnalytics.record(
             .onboardingCompleted,
@@ -266,14 +222,8 @@ final class AppModel {
         usageAnalytics.recordActivation(enabled: sharesAnonymousUsageStatistics)
     }
 
-    func deviceSetupWasPresented() {
-        shouldPresentDeviceSetup = false
-    }
-
     func resetApp() async throws {
-        onDevicePairing.reset()
         deviceSession.reset()
-        try await pairingService.removeRecord()
 
         if let bundleIdentifier = Bundle.main.bundleIdentifier {
             preferences.removePersistentDomain(forName: bundleIdentifier)
@@ -291,80 +241,29 @@ final class AppModel {
         activeSessionRecovery = nil
         isRestoringInterruptedSession = false
         interruptedSessionError = nil
-        pairingStatus = .notPaired
-        connectionState = .notConfigured
-        shouldPresentDeviceSetup = false
+        connectionState = initialConnectionState
         hasCompletedOnboarding = false
         usageAnalytics.revokeLocalIdentity()
     }
 
-    func restorePairingStatus() async {
-        pairingStatus = .checking
+    /// WLOC MITM 可用条件：安装包带 WlocTunnel 扩展，且系统版本仍在 CVE 修复前。
+    var wlocAvailable: Bool {
+        LocalTunnelController.isBundled && WlocCompatibility.isVulnerable
+    }
 
-        do {
-            if let summary = try await pairingService.storedRecord() {
-                pairingStatus = .paired(summary)
-                if deviceSession.phase == .idle {
-                    connectionState = .ready
-                }
-            } else {
-                pairingStatus = .notPaired
-                connectionState = .notConfigured
-            }
-        } catch {
-            pairingStatus = .failed(message: error.localizedDescription)
-            connectionState = .failed(message: error.localizedDescription)
+    var wlocUnavailableMessage: String {
+        if !LocalTunnelController.isBundled {
+            return "当前安装包不包含 WlocTunnel 扩展，无法启动 WLOC 本机代理。"
         }
+        return WlocCompatibility.unsupportedMessage
     }
 
-    func importPairingRecord(from url: URL) async {
-        pairingStatus = .importing
+    var canStartLocationSession: Bool { wlocAvailable }
 
-        do {
-            let summary = try await pairingService.importRecord(from: url)
-            pairingStatus = .paired(summary)
-            connectionState = .ready
-        } catch {
-            pairingStatus = .failed(message: error.localizedDescription)
-            connectionState = .failed(message: error.localizedDescription)
-        }
-    }
-
-    func startOnDevicePairing(pinless: Bool = false) {
-        onDevicePairing.start(pinless: pinless) { [weak self] record, hostAltIRK in
-            guard let self else {
-                throw PairingServiceError.corruptStoredRecord
-            }
-
-            let summary = try await self.pairingService.storeGeneratedRecord(
-                record,
-                hostAltIRK: hostAltIRK
-            )
-            self.pairingStatus = .paired(summary)
-            self.connectionState = .ready
-            self.usageAnalytics.record(
-                .pairingCompleted,
-                enabled: self.sharesAnonymousUsageStatistics
-            )
-            return summary
-        }
-    }
-
-    func cancelOnDevicePairing() {
-        onDevicePairing.cancel()
-    }
-
-    /// MFi 凭证加载失败的原因，nil 表示已加载；只用于诊断报告。
-    private(set) var mfiLoadError: String?
-
-    /// MFi 凭证已注入 bundle 时为 true，可走虚拟外设路径（无需配对/VPN）。
-    var virtualPathAvailable: Bool { deviceSession.mfiSigner != nil }
-
-    /// 虚拟外设可用或已配对，任一满足即可开始位置模拟。
-    var canStartLocationSession: Bool {
-        if virtualPathAvailable { return true }
-        if case .paired = pairingStatus { return true }
-        return false
+    private var initialConnectionState: ConnectionState {
+        if !LocalTunnelController.isBundled { return .notConfigured }
+        if !WlocCompatibility.isVulnerable { return .unsupported }
+        return .ready
     }
 
     /// 记录跑步环线起点到历史（供 HomeView 在开跑时调用）。
@@ -381,8 +280,12 @@ final class AppModel {
         pendingLoopRunRequest = nil
     }
 
-    /// 虚拟外设路径：直接给本机模拟位置，无需配对记录、VPN 或蜂窝/Wi-Fi 要求。
+    /// WLOC MITM 路径：通过本机隧道 + Go 代理设置模拟位置。
     func startVirtualLocationSession(at target: LocationTarget) {
+        guard wlocAvailable else {
+            connectionState = LocalTunnelController.isBundled ? .unsupported : .notConfigured
+            return
+        }
         selectedTarget = target
         addToHistory(target)
         switch deviceSession.updateLocation(target) {
@@ -428,11 +331,10 @@ final class AppModel {
         historyTarget: LocationTarget,
         recovery: SessionRecoveryRecord
     ) async {
-        guard case .paired = pairingStatus else {
-            connectionState = .notConfigured
+        guard wlocAvailable else {
+            connectionState = LocalTunnelController.isBundled ? .unsupported : .notConfigured
             return
         }
-
         self.selectedTarget = selectedTarget
         dismissInterruptedSessionRecovery()
         activeSessionRecovery = recovery
@@ -453,50 +355,33 @@ final class AppModel {
             break
         }
 
-        do {
-            guard let pairingRecord = try await pairingService.pairingRecordData() else {
-                activeSessionRecovery = nil
-                pendingSessionAnalyticsEvent = nil
-                pairingStatus = .notPaired
-                connectionState = .notConfigured
-                return
-            }
-            pendingSessionAnalyticsEvent = recovery.kind == .walkingRoute
-                ? .walkingStarted
-                : .fixedLocationStarted
-            deviceSession.start(pairingRecord: pairingRecord, target: deviceTarget)
-        } catch {
-            activeSessionRecovery = nil
-            pendingSessionAnalyticsEvent = nil
-            connectionState = .failed(message: error.localizedDescription)
-        }
+        pendingSessionAnalyticsEvent = recovery.kind == .walkingRoute
+            ? .walkingStarted
+            : .fixedLocationStarted
+        deviceSession.startVirtual(target: deviceTarget)
     }
 
     func restoreRealLocationFromInterruptedSession() async {
         guard let recovery = interruptedSession else { return }
-        guard case .paired = pairingStatus else {
-            interruptedSessionError = "在恢复真实位置前，请先配对这台 iPhone。"
+        guard wlocAvailable else {
+            interruptedSessionError = wlocUnavailableMessage
             return
         }
-
         interruptedSessionError = nil
         isRestoringInterruptedSession = true
         restorationReachedActiveSession = false
-
-        do {
-            guard let pairingRecord = try await pairingService.pairingRecordData() else {
-                isRestoringInterruptedSession = false
-                interruptedSessionError = "已保存的配对记录不可用，请重新配对这台 iPhone。"
-                return
-            }
-            deviceSession.start(
-                pairingRecord: pairingRecord,
-                target: recovery.lastReportedLocation
-            )
-        } catch {
+        pendingSessionAnalyticsEvent = nil
+        switch deviceSession.updateLocation(recovery.lastReportedLocation) {
+        case .updated:
+            restorationReachedActiveSession = true
+            return
+        case .failed:
             isRestoringInterruptedSession = false
-            interruptedSessionError = error.localizedDescription
+            return
+        case .unavailable:
+            break
         }
+        deviceSession.startVirtual(target: recovery.lastReportedLocation)
     }
 
     func cancelInterruptedSessionRestoration() {
@@ -506,7 +391,6 @@ final class AppModel {
 
     func completeInterruptedSessionRestorationAfterMobileData() {
         guard isRestoringInterruptedSession, restorationReachedActiveSession else { return }
-        deviceSession.dismissMobileDataGuidance()
         deviceSession.stop()
     }
 
@@ -532,11 +416,11 @@ final class AppModel {
     /// 供 URL Scheme 与快捷指令使用：设置位置，并请求界面聚焦到该点。
     func startLocationSessionFromExternalEntry(at target: LocationTarget) async {
         pendingFocusTarget = target
-        if virtualPathAvailable {
-            startVirtualLocationSession(at: target)
-        } else {
-            await startLocationSession(at: target)
+        guard wlocAvailable else {
+            externalEntryError = wlocUnavailableMessage
+            return
         }
+        startVirtualLocationSession(at: target)
     }
 
     /// 打开收藏选择器的请求。URL Scheme 是单向的，取不回列表，
@@ -560,8 +444,6 @@ final class AppModel {
     /// - `roamcontrol://simulate?url=<地图分享链接或含链接的整段文本>`
     /// - `roamcontrol://restore`
     /// - `roamcontrol://favourites`
-    /// - 其余（如标准版启用 LocalDevVPN 后的回跳）沿用既有处理
-    ///
     /// URL Scheme 不受自签改写 Bundle ID 的影响，因此基于它的快捷指令可以直接分发。
     func handleOpenURL(_ url: URL) {
         // 「文件」或其他 App 分享的 GPX 是文件地址；导入需要界面上下文，交给首页处理。
@@ -580,7 +462,7 @@ final class AppModel {
             externalEntryError = nil
             shouldPresentFavourites = true
         default:
-            deviceSession.handleOpenURL(url)
+            break
         }
     }
 
@@ -695,7 +577,7 @@ final class AppModel {
         among favourites: [LocationTarget]
     ) -> String {
         guard !favourites.isEmpty else {
-            return "收藏还是空的。先在 wloc 里收藏几个地点，再用快捷指令按名字调用。"
+            return "收藏还是空的。先在 MLoc 里收藏几个地点，再用快捷指令按名字调用。"
         }
         let shown = 12
         let names = favourites.prefix(shown).map { "「\($0.name)」" }.joined(separator: "、")
@@ -706,9 +588,8 @@ final class AppModel {
     private func beginExternalSession(at target: LocationTarget) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.waitForPairingStatusToSettle()
             guard self.canStartLocationSession else {
-                self.externalEntryError = "当前无法开始模拟，请打开 wloc 检查连接状态。"
+                self.externalEntryError = self.wlocUnavailableMessage
                 return
             }
             await self.startLocationSessionFromExternalEntry(at: target)
@@ -723,14 +604,6 @@ final class AppModel {
             return
         }
         stopLocationSession()
-    }
-
-    /// 冷启动时配对状态仍在检查，此时开始会话会被直接拒绝，故先等它有结论（最多约三秒）。
-    private func waitForPairingStatusToSettle() async {
-        for _ in 0..<20 {
-            guard case .checking = pairingStatus else { return }
-            try? await Task.sleep(for: .milliseconds(150))
-        }
     }
 
     /// 取第一个有值的同义参数名。地图应用与快捷指令给出的键名不统一，逐个试过为止。
@@ -824,24 +697,6 @@ final class AppModel {
         usageAnalytics.recordActivation(enabled: sharesAnonymousUsageStatistics)
     }
 
-    func removePairingRecord() async {
-        onDevicePairing.reset()
-        deviceSession.reset()
-        do {
-            try await pairingService.removeRecord()
-            pairingStatus = .notPaired
-            connectionState = .notConfigured
-        } catch {
-            pairingStatus = .failed(message: error.localizedDescription)
-            connectionState = .failed(message: error.localizedDescription)
-        }
-    }
-
-    /// 取出当前配对记录的原始数据，供导出备份用；没有记录时返回 nil。
-    func exportablePairingRecord() async -> Data? {
-        try? await pairingService.pairingRecordData()
-    }
-
     private func addToHistory(_ target: LocationTarget) {
         locationHistory.removeAll { $0.id == target.id }
         locationHistory.insert(target, at: 0)
@@ -863,13 +718,7 @@ final class AppModel {
             }
             clearActiveSessionRecovery()
             LocationActivityController.shared.stop()
-            if case .paired = pairingStatus {
-                connectionState = .ready
-            } else if virtualPathAvailable {
-                connectionState = .ready
-            } else {
-                connectionState = .notConfigured
-            }
+            connectionState = initialConnectionState
         case .openingTunnel, .discovering, .connecting, .stopping:
             connectionState = .connecting
         case .active(let target):
@@ -887,9 +736,7 @@ final class AppModel {
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(400))
                     guard let self, self.isRestoringInterruptedSession else { return }
-                    if self.deviceSession.mobileDataGuidance != .turnBackOn {
-                        self.deviceSession.stop()
-                    }
+                    self.deviceSession.stop()
                 }
             } else {
                 persistActiveSessionRecovery(at: target)
@@ -1017,16 +864,9 @@ final class AppModel {
     }
 }
 
-enum PairingStatus: Equatable {
-    case checking
-    case importing
-    case notPaired
-    case paired(PairingRecordSummary)
-    case failed(message: String)
-}
-
 enum ConnectionState: Equatable {
     case notConfigured
+    case unsupported
     case ready
     case connecting
     case active

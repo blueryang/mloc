@@ -204,8 +204,8 @@ final class PathSimulationController {
             let destination,
             phase == .idle || isFailed
         else { return }
-        guard case .paired = appModel.pairingStatus else {
-            phase = .failed("在开始移动会话前，请先配对这台 iPhone。")
+        if !appModel.wlocAvailable {
+            phase = .failed("当前系统不支持 WLOC 定位。")
             return
         }
         guard let startCoordinate = currentPath.startCoordinate else {
@@ -226,7 +226,7 @@ final class PathSimulationController {
         )
 
         if case .idle = appModel.deviceSession.phase, phase == .preparing {
-            phase = .failed("wloc 无法启动移动会话。")
+            phase = .failed("MLoc 无法启动移动会话。")
         }
     }
 
@@ -377,7 +377,7 @@ final class PathSimulationController {
                 )
 
                 guard let coordinate = currentPath.coordinate(at: self.distanceTravelled) else {
-                    self.phase = .failed("wloc 无法沿此路线移动。")
+                    self.phase = .failed("MLoc 无法沿此路线移动。")
                     return
                 }
 

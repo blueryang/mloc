@@ -4,7 +4,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var isShowingDeviceSetup = false
     @State private var isReplayingOnboarding = false
     @State private var isConfirmingReset = false
     @State private var resetError: String?
@@ -61,27 +60,17 @@ struct SettingsView: View {
                         }
                     }
 
-                    if !appModel.virtualPathAvailable {
-                        Button {
-                            isShowingDeviceSetup = true
-                        } label: {
-                            Label {
-                                pairingConnectionLabel
-                            } icon: {
-                                Image(systemName: "iphone.and.arrow.forward")
-                            }
-                        }
-                        .foregroundStyle(.primary)
+                    NavigationLink {
+                        WlocLogView()
+                    } label: {
+                        Label("WLOC 日志", systemImage: "doc.text.magnifyingglass")
+                    }
 
-                        // 隧道扩展只存在于企业签名版本里，标准版不显示这一项。
-                        if LocalTunnelController.isBundled {
-                            NavigationLink {
-                                LocalTunnelView()
-                            } label: {
-                                Label("本机隧道", systemImage: "point.forward.to.point.capsulepath")
-                            }
-                        } else {
-                            tunnelSourceRow
+                    if LocalTunnelController.isBundled {
+                        NavigationLink {
+                            LocalTunnelView()
+                        } label: {
+                            Label("本机隧道", systemImage: "point.forward.to.point.capsulepath")
                         }
                     }
                 }
@@ -101,13 +90,6 @@ struct SettingsView: View {
 
                     SettingsFootnote("位置扰动：叠加随机偏移使轨迹接近真机漂移，精确落点时关闭。\n\n后台维持移动：路径模拟与摇杆切后台会暂停；开启后播放静音音频保活，略增耗电。固定位置不受影响。")
 
-                    if appModel.virtualPathAvailable {
-                        Toggle(isOn: navigationSubscriptionBinding) {
-                            Label("导航级定位", systemImage: "location.fill")
-                        }
-
-                        SettingsFootnote("仅不配对方案有效。开启后会请求导航级定位，帮助系统采用模拟位置，但更耗电。下次开始模拟时生效。")
-                    }
                 }
 
                 CollapsibleSection("灵动岛与锁屏", key: SettingsPanel.liveActivity, expanded: $expandedGroups) {
@@ -138,7 +120,7 @@ struct SettingsView: View {
                         Label("共享内容", systemImage: "hand.raised.fill")
                     }
 
-                    SettingsFootnote("可选，默认关闭。用于估算参与安装的活跃度。绝不包含位置、搜索和配对数据。")
+                    SettingsFootnote("可选，默认关闭。用于估算参与安装的活跃度。绝不包含位置、搜索和设备数据。")
                 }
 
                 CollapsibleSection("全球搜索服务", key: SettingsPanel.search, expanded: $expandedGroups) {
@@ -168,7 +150,7 @@ struct SettingsView: View {
                     NavigationLink {
                         AboutRoamControlView()
                     } label: {
-                        Label("关于 wloc", systemImage: "info.circle")
+                        Label("关于 MLoc", systemImage: "info.circle")
                     }
 
                     LabeledContent("版本", value: versionText)
@@ -184,11 +166,11 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(.primary)
 
-                    Button("重置 wloc", role: .destructive) {
+                    Button("重置 MLoc", role: .destructive) {
                         isConfirmingReset = true
                     }
 
-                    SettingsFootnote("此操作会清除配对记录和本地应用设置，并重新显示引导流程。")
+                    SettingsFootnote("此操作会清除本地收藏、历史和应用设置，并重新显示引导流程。")
                 }
             }
             .navigationTitle("设置")
@@ -200,16 +182,12 @@ struct SettingsView: View {
             }
         }
         .preferredColorScheme(preferredColorScheme)
-        .sheet(isPresented: $isShowingDeviceSetup) {
-            PairingSetupView()
-                .environment(appModel)
-        }
         .fullScreenCover(isPresented: $isReplayingOnboarding) {
             OnboardingView(isReplay: true)
                 .environment(appModel)
         }
         .confirmationDialog(
-            "确定重置 wloc？",
+            "确定重置 MLoc？",
             isPresented: $isConfirmingReset,
             titleVisibility: .visible
         ) {
@@ -217,7 +195,7 @@ struct SettingsView: View {
                 Task { await resetApp() }
             }
         } message: {
-            Text("你的配对记录和本地选择将被移除，你将返回欢迎界面。")
+            Text("你的本地收藏、历史和设置将被移除，你将返回欢迎界面。")
         }
         .alert("重置未能完成", isPresented: isShowingResetError) {
             Button("好", role: .cancel) {
@@ -229,12 +207,13 @@ struct SettingsView: View {
     }
 
     private var connectionSummary: String {
-        appModel.virtualPathAvailable ? "虚拟外设可用" : connectionLabel
+        appModel.wlocAvailable ? "WLOC 可用" : connectionLabel
     }
 
     private var connectionLabel: String {
         switch appModel.connectionState {
-        case .notConfigured: "未配对"
+        case .notConfigured: "缺少隧道扩展"
+        case .unsupported: "系统版本不支持"
         case .ready: "就绪"
         case .connecting: "正在连接"
         case .active: "已激活"
@@ -279,32 +258,6 @@ struct SettingsView: View {
         }
     }
 
-    /// 隧道来源。两种来源只差一件事：找不到设备时要不要切到 LocalDevVPN 去开隧道。
-    /// 用 Egern、ClashMi 一类代理提供隧道的人不需要那次跳转——代理本来就在跑，
-    /// 跳过去只会跳到一个没装的应用，或者让人去装一个根本不需要的东西。
-    @ViewBuilder
-    private var tunnelSourceRow: some View {
-        Picker(selection: tunnelSourceBinding) {
-            ForEach(ExternalTunnelSource.allCases) { source in
-                Text(source.title).tag(source)
-            }
-        } label: {
-            Label("隧道来源", systemImage: "point.forward.to.point.capsulepath")
-        }
-
-        Text(appModel.externalTunnelSource.detail)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var tunnelSourceBinding: Binding<ExternalTunnelSource> {
-        Binding(
-            get: { appModel.externalTunnelSource },
-            set: { appModel.setExternalTunnelSource($0) }
-        )
-    }
-
     @ViewBuilder
     private var mapStylePicker: some View {
         if dynamicTypeSize.isAccessibilitySize {
@@ -339,36 +292,6 @@ struct SettingsView: View {
         )
     }
 
-    private var navigationSubscriptionBinding: Binding<Bool> {
-        Binding(
-            get: { appModel.navigationSubscriptionEnabled },
-            set: { appModel.setNavigationSubscriptionEnabled($0) }
-        )
-    }
-
-    @ViewBuilder
-    private var pairingConnectionLabel: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("配对与连接")
-                Text(connectionLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            HStack {
-                Text("配对与连接")
-                Spacer()
-                Text(connectionLabel)
-                    .foregroundStyle(.secondary)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-    }
-
     private var mapStyleBinding: Binding<MapDisplayStyle> {
         Binding(
             get: { appModel.mapDisplayStyle },
@@ -388,7 +311,7 @@ struct SettingsView: View {
         return version ?? "1.0"
     }
 
-    /// 自签安装会改写应用标识，排查配对与后台任务问题时需要看它的实际值。
+    /// 自签安装会改写应用标识，排查后台任务与扩展问题时需要看它的实际值。
     private var bundleIdentifierText: String {
         Bundle.main.bundleIdentifier ?? "未知"
     }

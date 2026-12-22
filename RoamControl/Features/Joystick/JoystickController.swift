@@ -111,8 +111,8 @@ final class JoystickController {
 
     func start(from origin: LocationTarget, using appModel: AppModel) async {
         guard phase == .idle || isFailed else { return }
-        guard case .paired = appModel.pairingStatus else {
-            phase = .failed("在使用摇杆前，请先配对这台 iPhone。")
+        if !appModel.wlocAvailable {
+            phase = .failed("当前系统不支持 WLOC 定位。")
             return
         }
 
@@ -126,7 +126,7 @@ final class JoystickController {
         await appModel.startLocationSession(at: origin)
 
         if case .idle = appModel.deviceSession.phase, phase == .preparing {
-            phase = .failed("wloc 无法启动摇杆会话。")
+            phase = .failed("MLoc 无法启动摇杆会话。")
         }
     }
 

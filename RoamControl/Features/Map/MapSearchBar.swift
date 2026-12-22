@@ -59,7 +59,7 @@ struct MapSearchBar: View {
 
             Button(action: onToggleGlobal) {
                 Image(systemName: "globe")
-                    .foregroundStyle(isGlobal ? Color.blue : .secondary)
+                    .foregroundStyle(isGlobal ? Color.wlocAccentDeep : .secondary)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)

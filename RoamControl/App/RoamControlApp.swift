@@ -6,15 +6,16 @@ struct RoamControlApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var appModel = AppModel.shared
 
+    init() {
+        // 后台持续任务的启动处理必须在启动完成前注册。
+        LocationRefreshRunner.registerLaunchHandler()
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
                 if appModel.hasCompletedOnboarding || shouldBypassOnboarding {
-                    HomeView(
-                        showDeviceSetupInitially: appModel.shouldPresentDeviceSetup
-                            || shouldShowDeviceSetupInitially,
-                        showSettingsInitially: shouldShowSettingsInitially
-                    )
+                    HomeView(showSettingsInitially: shouldShowSettingsInitially)
                     .transition(.opacity)
                 } else {
                     OnboardingView()
@@ -22,6 +23,9 @@ struct RoamControlApp: App {
                 }
             }
                 .environment(appModel)
+                // 全局金色强调（按钮等）。AccentColor 资产留空＝系统默认，
+                // 让 Map 里「我的位置」蓝点保持原生蓝（见 HomeView 的 .tint(.blue)）。
+                .tint(WlocPalette.accent)
                 .preferredColorScheme(preferredColorScheme)
                 .animation(
                     reduceMotion ? nil : .easeInOut(duration: 0.25),
@@ -48,16 +52,7 @@ struct RoamControlApp: App {
     private var shouldBypassOnboarding: Bool {
 #if DEBUG
         ProcessInfo.processInfo.arguments.contains("--skip-onboarding")
-            || shouldShowDeviceSetupInitially
             || shouldShowSettingsInitially
-#else
-        false
-#endif
-    }
-
-    private var shouldShowDeviceSetupInitially: Bool {
-#if DEBUG
-        ProcessInfo.processInfo.arguments.contains("--show-device-setup")
 #else
         false
 #endif
