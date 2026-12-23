@@ -1,8 +1,6 @@
 // Safe public defaults. A checkout builds without analytics and without using
 // the repository owner's Apple development team.
 DEVELOPMENT_TEAM =
-ROAMCONTROL_TELEMETRY_APP_ID =
-ROAMCONTROL_TELEMETRY_NAMESPACE =
 
 // 隧道功能所需的 entitlements 默认不启用：它要求 Network Extension 权限，
 // 免费开发者证书拿不到，默认置空可保证任何人 clone 下来都能构建。
