@@ -11,7 +11,7 @@ enum GlobalPlaceSearch {
     static let storageKey = "globalSearchEndpoint"
 
     /// 内置的默认搜索接口。用户没在设置里填自定义地址时用它。
-    static let defaultEndpoint = "https://wloc-pages.pages.dev/api/search"
+    static let defaultEndpoint = "https://wloc-spoofer.unlocknazi.workers.dev/api/search"
 
     /// 实际使用的接口：用户在设置里填了就用用户的，否则用内置默认。
     /// 这样内置服务一旦撞到频率上限，用户可以自己部署 Worker 后切过去。
@@ -60,51 +60,26 @@ enum GlobalPlaceSearch {
         }
     }
 
-    /// 反查接口：与搜索用同一个 Worker，只把末段 `/search` 换成 `/reverse`。
-    /// 设置里存的一直是搜索地址，这里换一下，不再让用户多填一个地址（与 Scripting 版一致）。
-    static var reverseEndpoint: String {
-        var base = endpoint
-        while base.hasSuffix("/") { base.removeLast() }
-        if base.hasSuffix("/search") {
-            base.removeLast("/search".count)
-        }
-        return base + "/reverse"
-    }
-
     /// 境外坐标反查地名。`latitude` / `longitude` 须为 WGS-84。
+    /// Ryan 的搜索 Worker 没有反查接口，这里改走系统 CLGeocoder。
     /// 查不到返回 nil，调用方退回显示坐标。
     static func reversePlace(latitude: Double, longitude: Double) async throws -> (name: String, detail: String)? {
-        guard reverseEndpoint.hasPrefix("http") else {
-            throw ServiceNotConfigured()
-        }
-        guard var components = URLComponents(string: reverseEndpoint) else { return nil }
-        components.queryItems = [
-            URLQueryItem(name: "lat", value: String(latitude)),
-            URLQueryItem(name: "lon", value: String(longitude)),
+        let location = CLLocation(latitude: latitude, longitude: longitude)
+        let placemarks = try? await CLGeocoder().reverseGeocodeLocation(location)
+        guard let placemark = placemarks?.first else { return nil }
+        let name = (placemark.name ?? placemark.locality ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = [
+            placemark.name,
+            placemark.locality,
+            placemark.administrativeArea,
+            placemark.country,
         ]
-        guard let url = components.url else { return nil }
-
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 10
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-
-        let decoded = try JSONDecoder().decode(ReverseBody.self, from: data)
-        let detail = (decoded.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        // name 为空时取整串地址的第一段，与 Scripting 版一致。
-        let firstPart = detail.split(separator: ",").first.map {
-            $0.trimmingCharacters(in: .whitespaces)
-        } ?? ""
-        let name = (decoded.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolved = name.isEmpty ? firstPart : name
-        guard !resolved.isEmpty else { return nil }
-        return (resolved, detail)
-    }
-
-    private struct ReverseBody: Decodable {
-        let name: String?
-        let detail: String?
+        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+        .joined(separator: ", ")
+        guard !name.isEmpty else { return nil }
+        return (name, detail.isEmpty ? name : detail)
     }
 
     private struct ResponseBody: Decodable {
