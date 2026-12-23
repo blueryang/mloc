@@ -65,10 +65,6 @@
 	<string>MLoc keeps a low-power location session alive so the simulated location stays active while you switch to other apps.</string>
 	<key>RoamControlBuildTimestamp</key>
 	<string>$(ROAMCONTROL_BUILD_TIMESTAMP)</string>
-	<key>RoamControlTelemetryAppID</key>
-	<string>$(ROAMCONTROL_TELEMETRY_APP_ID)</string>
-	<key>RoamControlTelemetryNamespace</key>
-	<string>$(ROAMCONTROL_TELEMETRY_NAMESPACE)</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
