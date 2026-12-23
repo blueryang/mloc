@@ -1,0 +1,58 @@
+name: Build unsigned IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          go version || brew install go
+      - name: Build Go MITM static lib
+        run: |
+          set -e
+          cd WLocMitmGo
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CC=$(xcrun --sdk iphoneos -f clang)
+          GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$CC" \
+            CGO_CFLAGS="-arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK" \
+            CGO_LDFLAGS="-arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK" \
+            go build -trimpath -ldflags="-s -w" -buildmode=c-archive \
+            -o ../WLocMitm/libwloc_mitm.a .
+          test -s ../WLocMitm/libwloc_mitm.a
+      - name: Archive unsigned
+        run: |
+          set -e
+          xcodebuild clean archive \
+            -project RoamControl.xcodeproj \
+            -scheme RoamControl \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/RyanLoc.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            ROAMCONTROL_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      - name: Package IPA
+        run: |
+          set -e
+          APP_PATH="$RUNNER_TEMP/RyanLoc.xcarchive/Products/Applications/RoamControl.app"
+          test -d "$APP_PATH/PlugIns/WlocTunnel.appex"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$RUNNER_TEMP/RyanLoc-unsigned.ipa" Payload
+          shasum -a 256 "$RUNNER_TEMP/RyanLoc-unsigned.ipa"
+          ls -lh "$RUNNER_TEMP/RyanLoc-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RyanLoc-unsigned-ipa
+          path: ${{ runner.temp }}/RyanLoc-unsigned.ipa
