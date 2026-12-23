@@ -108,21 +108,6 @@ struct SettingsView: View {
                     SettingsFootnote("模拟时锁屏与灵动岛显示卡片，提供「恢复真实位置」。关闭后不显示卡片，保活与定位不受影响。")
                 }
 
-                CollapsibleSection("隐私", key: SettingsPanel.privacy, expanded: $expandedGroups) {
-                    Toggle(
-                        "共享匿名使用统计",
-                        isOn: anonymousUsageStatisticsBinding
-                    )
-
-                    NavigationLink {
-                        UsageStatisticsPrivacyView()
-                    } label: {
-                        Label("共享内容", systemImage: "hand.raised.fill")
-                    }
-
-                    SettingsFootnote("可选，默认关闭。用于估算参与安装的活跃度。绝不包含位置、搜索和设备数据。")
-                }
-
                 CollapsibleSection("全球搜索服务", key: SettingsPanel.search, expanded: $expandedGroups) {
                     TextField(
                         GlobalPlaceSearch.defaultEndpoint,
@@ -296,13 +281,6 @@ struct SettingsView: View {
         Binding(
             get: { appModel.mapDisplayStyle },
             set: appModel.setMapDisplayStyle
-        )
-    }
-
-    private var anonymousUsageStatisticsBinding: Binding<Bool> {
-        Binding(
-            get: { appModel.sharesAnonymousUsageStatistics },
-            set: appModel.setSharesAnonymousUsageStatistics
         )
     }
 
